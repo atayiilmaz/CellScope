@@ -112,7 +112,7 @@ fn oip(s: &str) -> Option<Ipv4Addr> {
 fn stats(data: &[Ping]) -> String {
     let mut a: Vec<_> = data.iter().flatten().copied().collect();
     if a.is_empty() {
-        return "yanıt yok".into();
+        return "no replies".into();
     }
     a.sort_unstable();
     let p = |q: usize| a[(a.len() * q).div_ceil(100) - 1];
@@ -126,7 +126,7 @@ fn stats(data: &[Ping]) -> String {
         format!("{:.1}", dif.iter().sum::<u32>() as f64 / dif.len() as f64)
     };
     format!(
-        "medyan {} | p95 {} | maks {} | ardışık fark {} ms | yanıtsız {}/{}",
+        "median {} | p95 {} | max {} | mean RTT change {} ms | unanswered {}/{}",
         p(50),
         p(95),
         a.last().unwrap(),
@@ -148,45 +148,116 @@ fn now() -> u64 {
         .unwrap()
         .as_secs()
 }
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+fn demo_row(i: usize) -> [Ping; 3] {
+    let external = [15, 16, 14, 17, 15, 112, 84, 18, 16, 15, 14, 16][i];
+    [
+        Some(1),
+        Some(external),
+        if i == 5 { None } else { Some(external + 2) },
+    ]
+}
+
 fn run() -> io::Result<()> {
-    println!("CellScope  /  Bağlantı ölçümü   •   v0.2");
-    let guess = gateway().map(|x| x.to_string()).unwrap_or_default();
-    let addr = input(&format!("Modemin yerel IPv4 adresi [{guess}] →"));
-    let Some(ip) = oip(if addr.is_empty() { &guess } else { &addr }) else {
-        println!("Geçerli bir özel IPv4 adresi gerekiyor.");
-        return Ok(());
+    println!("CellScope {VERSION} | Network diagnostics");
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let mode = match args.as_slice() {
+        [] => "",
+        [flag] => flag.as_str(),
+        _ => return Err(io::Error::other("Use one option at a time. See --help.")),
     };
-    let n = input("Ölçüm süresi, saniye [300] →")
-        .parse::<usize>()
-        .unwrap_or(300)
-        .clamp(1, 86400);
+    match mode {
+        "--help" | "-h" => {
+            println!(
+                "Usage: cellscope [--quick | --demo | --version | --help]\nNo options    Interactive setup with optional cellular signal readings\n--quick       30 live samples on the current network, saved to CSV\n--demo        Offline simulation with no network access or file output"
+            );
+            return Ok(());
+        }
+        "--version" | "-V" => return Ok(()),
+        "--quick" | "--demo" | "" => {}
+        _ => return Err(io::Error::other("Unknown option. See --help.")),
+    }
+    let demo = mode == "--demo";
+    let interactive = mode.is_empty();
+    let mut ip = if demo { None } else { gateway() };
+    if interactive {
+        let guess = ip
+            .map(|v| v.to_string())
+            .unwrap_or_else(|| "external targets only".into());
+        let addr = input(&format!("Router IPv4 [{guess}] or '-' to skip the router:"));
+        if addr == "-" {
+            ip = None
+        } else if !addr.is_empty() {
+            ip = Some(
+                oip(&addr)
+                    .ok_or_else(|| io::Error::other("Enter a private IPv4 address or '-'."))?,
+            )
+        }
+    }
+    let n = if demo {
+        12
+    } else if interactive {
+        let raw = input("Number of samples [300, about one per second]:");
+        if raw.is_empty() {
+            300
+        } else {
+            raw.parse::<usize>()
+                .ok()
+                .filter(|v| (1..=86400).contains(v))
+                .ok_or_else(|| io::Error::other("Enter a sample count between 1 and 86400."))?
+        }
+    } else {
+        30
+    };
     #[cfg(not(windows))]
-    if Command::new("ping")
-        .args(["-n", "-c", "1", "127.0.0.1"])
-        .output()
-        .map_or(true, |o| !o.status.success())
+    if !demo
+        && Command::new("ping")
+            .args(["-n", "-c", "1", "127.0.0.1"])
+            .output()
+            .map_or(true, |o| !o.status.success())
     {
         return Err(io::Error::other(
-            "ping çalışmıyor. Linux üzerinde iputils-ping paketini ve ICMP izinlerini kontrol et.",
+            "Cannot run ping. Check ICMP permissions and the ping utility (iputils-ping on Debian or Ubuntu).",
         ));
     }
-    let driver = match input("Sinyal kaynağı [Enter = sadece ping, 1 = ZTE, 2 = Huawei HiLink] →")
-        .as_str()
-    {
-        "1" => Some(Driver::Zte),
-        "2" => Some(Driver::Huawei),
-        "" | "0" => None,
-        _ => return Err(io::Error::other("Geçersiz seçim")),
+    let driver = if interactive && ip.is_some() {
+        match input("Optional cellular readings [Enter = ping only, 1 = ZTE, 2 = Huawei HiLink]:")
+            .as_str()
+        {
+            "1" => Some(Driver::Zte),
+            "2" => Some(Driver::Huawei),
+            "" | "0" => None,
+            _ => return Err(io::Error::other("Invalid selection. Choose 0, 1 or 2.")),
+        }
+    } else {
+        None
     };
-    let file = format!("cellscope-{}.csv", now());
-    let mut out = File::create_new(&file)?;
+    let mut out: Box<dyn Write> = if demo {
+        println!("OFFLINE DEMO | Simulated router and internet replies. No CSV will be saved.");
+        Box::new(io::sink())
+    } else {
+        if let Some(router) = ip {
+            println!("Router: {router}")
+        } else {
+            println!("Skipping router. Only external targets will be measured.")
+        }
+        let file = format!("cellscope-{}.csv", now());
+        let writer = File::create_new(&file)?;
+        println!("Saving {file} | Ctrl+C to stop");
+        Box::new(writer)
+    };
     writeln!(
         out,
         "unix_s,modem_ms,cloudflare_ms,google_ms,radio_sample,{},cell_change",
         KEYS.join(",")
     )?;
-    println!("Kayıt {file}  •  ms  •  - yanıt yok  •  Ctrl+C erken çıkış");
-    let hosts = [ip, Ipv4Addr::new(1, 1, 1, 1), Ipv4Addr::new(8, 8, 8, 8)];
+    println!("Round-trip time in ms | - = no reply or skipped");
+    let hosts = [
+        ip,
+        Some(Ipv4Addr::new(1, 1, 1, 1)),
+        Some(Ipv4Addr::new(8, 8, 8, 8)),
+    ];
     let mut data: [Vec<Ping>; 3] = Default::default();
     let mut last: [String; 2] = Default::default();
     let mut changes = 0;
@@ -195,17 +266,21 @@ fn run() -> io::Result<()> {
         let t = Instant::now();
         let ts = now();
         let sample = enabled && i % 5 == 0;
-        let (r, sig) = thread::scope(|s| {
-            let handles = hosts.map(|x| s.spawn(move || ping(x)));
-            let sig = if sample {
-                driver.and_then(|d| d.read(ip))
-            } else {
-                None
-            };
-            (handles.map(|h| h.join().unwrap_or(None)), sig)
-        });
+        let (r, sig) = if demo {
+            (demo_row(i), None)
+        } else {
+            thread::scope(|s| {
+                let handles = hosts.map(|x| s.spawn(move || x.and_then(ping)));
+                let sig = if sample {
+                    driver.and_then(|d| ip.and_then(|addr| d.read(addr)))
+                } else {
+                    None
+                };
+                (handles.map(|h| h.join().unwrap_or(None)), sig)
+            })
+        };
         if i == 0 && sample && sig.is_none() {
-            println!("Modem verisi alınamadı. Sadece ping ölçülecek.");
+            println!("No signal data available. Continuing with ping only.");
             enabled = false
         }
         let mut fields = sig.unwrap_or_else(|| vec![String::new(); KEYS.len()]);
@@ -235,13 +310,9 @@ fn run() -> io::Result<()> {
         }
         let [a, b, c] = ms.map(|v| if v.is_empty() { "-".into() } else { v });
         println!(
-            "{:4}/{n}   Modem {a:>4}    1.1.1.1 {b:>4}    8.8.8.8 {c:>4}  {}",
+            "{:4}/{n}   Router {a:>4}    1.1.1.1 {b:>4}    8.8.8.8 {c:>4}  {}",
             i + 1,
-            if change {
-                "HÜCRE KİMLİĞİ DEĞİŞTİ"
-            } else {
-                ""
-            }
+            if change { "CELL ID CHANGED" } else { "" }
         );
         if sample {
             for (k, v) in KEYS.iter().zip(fields) {
@@ -251,31 +322,55 @@ fn run() -> io::Result<()> {
             }
             println!()
         }
-        if i + 1 < n {
+        if !demo && i + 1 < n {
             thread::sleep(D::from_secs(1).saturating_sub(t.elapsed()))
         }
     }
     for (h, v) in hosts.iter().zip(data.iter()) {
-        println!("{h}  {}", stats(v))
+        if let Some(addr) = h {
+            println!("{addr}  {}", stats(v))
+        } else if demo {
+            println!("Router  {}", stats(v))
+        }
+    }
+    if demo {
+        println!(
+            "Simulated example: the router stayed stable while both public targets spiked. Check the upstream connection in a live test."
+        );
+    }
+    if driver.is_none() {
+        return Ok(());
     }
     if last.iter().all(String::is_empty) {
-        println!("Hücre kimliği okunamadı.")
+        println!("No cell ID was available.")
     } else {
-        println!("Kimlik değişimi gözlenen örnek sayısı {changes}")
+        println!("Samples with a cell ID change: {changes}")
     }
     Ok(())
 }
 fn main() {
-    if let Err(e) = run() {
-        eprintln!("Hata {e}")
+    let result = run();
+    if let Err(e) = &result {
+        eprintln!("Error: {e}")
     }
     #[cfg(windows)]
-    input("Kapatmak için Enter");
+    if std::env::args().len() == 1 {
+        input("Press Enter to close");
+    }
+    if result.is_err() {
+        std::process::exit(1)
+    }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::modem::parse;
+    #[test]
+    fn simulated_latency() {
+        let samples: Vec<_> = (0..12).map(demo_row).collect();
+        assert!(samples.iter().all(|r| r[0] == Some(1)));
+        assert_eq!(samples.iter().filter(|r| r[2].is_none()).count(), 1);
+    }
     #[test]
     fn routes() {
         assert_eq!(
@@ -327,8 +422,8 @@ mod tests {
     fn metrics() {
         assert!(
             stats(&[Some(1), Some(5), None, Some(100)])
-                .contains("medyan 5 | p95 100 | maks 100 | ardışık fark 4.0")
+                .contains("median 5 | p95 100 | max 100 | mean RTT change 4.0")
         );
-        assert_eq!(stats(&[None]), "yanıt yok")
+        assert_eq!(stats(&[None]), "no replies")
     }
 }
