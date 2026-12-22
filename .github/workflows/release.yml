@@ -1,0 +1,81 @@
+name: Release binaries
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: cellscope-release
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/master'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            package: windows-x64
+            bin: cellscope.exe
+          - os: ubuntu-22.04
+            package: linux-x64
+            bin: cellscope
+          - os: macos-15
+            package: macos-arm64
+            bin: cellscope
+          - os: macos-15-intel
+            package: macos-x64
+            bin: cellscope
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: Package executable and documentation
+        shell: python
+        run: |
+          import pathlib, zipfile
+          binary = pathlib.Path("target/release/${{ matrix.bin }}")
+          assert binary.stat().st_size > 0
+          with zipfile.ZipFile("cellscope-${{ matrix.package }}.zip", "w", zipfile.ZIP_DEFLATED) as z:
+              z.write(binary, binary.name)
+              z.write("LICENSE")
+              z.write("README.md")
+              assert z.testzip() is None
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ matrix.package }}
+          path: cellscope-*.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          merge-multiple: true
+          path: dist
+      - name: Publish tested packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[0].version')
+          cd dist
+          for arch in windows-x64 linux-x64 macos-arm64 macos-x64; do
+            unzip -t "cellscope-$arch.zip"
+          done
+          sha256sum cellscope-*.zip > SHA256SUMS.txt
+          gh release create "v$version" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "CellScope v$version" \
+            --notes "Download the ZIP for your system, extract it and run cellscope.exe on Windows or ./cellscope on macOS and Linux. Each archive includes the executable, English README and MIT license. The CLI prompts are in Turkish. Binaries are unsigned. ZTE and Huawei HiLink support is experimental. Use SHA256SUMS.txt to verify the archives." \
+            cellscope-*.zip SHA256SUMS.txt
