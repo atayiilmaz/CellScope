@@ -1,0 +1,10 @@
+/target/
+*.csv
+.DS_Store
+*.exe
+.env*
+
+*.o
+*.log
+.idea/
+.vscode/
