@@ -1,6 +1,23 @@
-# Modem desteğine katkı
+# Contributing to CellScope
 
-1. Marka, model, yazılım sürümü, işletim sistemi ve hangi alanların okunabildiğini belirt. Parola, IMEI, IMSI, SIM numarası, konum, IP adresi, hücre kimliği veya oturum bilgisi gönderme.
-2. src/modem.rs dosyasında Driver türüne modeli ekle. path yalnızca durum okuyan yolu döndürmeli. decode tanınan alanları KEYS sırasına dönüştürmeli. Eksik alanları boş bırak. Yeni anahtar eklerken hücre kimliklerinin dışarı yazılmadığını doğrula.
-3. src/main.rs seçim menüsünü ve README uyumluluk tablosunu güncelle. Giriş sayfası, eksik sinyal, hata ve başarılı yanıt için sentetik örneklerle test yaz.
-4. cargo fmt ve cargo test --locked çalıştır. Fiziksel doğrulama yapılmamışsa desteği deneysel olarak işaretle.
+## Reproduce a connection issue
+
+Include the operating system, CellScope version, connection type and a short description of what you expected and observed. For cellular issues, include the router model and firmware version if known. Remove addresses, cell IDs, IMEI, IMSI, SIM numbers, credentials and session data. Do not post complete modem responses.
+
+## Add a router driver
+
+1. Add a variant to `Driver` in `src/modem.rs`. Use a read-only status endpoint and map the response to the fields in `KEYS`. Leave unavailable values blank.
+2. Keep raw cell IDs out of terminal output and CSV files. Use synthetic fixtures for valid responses, missing values, login pages and errors.
+3. Update the interactive menu and the README compatibility table. Mark support as experimental until verified on hardware.
+
+## Test changes
+
+Use English for CLI text. Run the following checks before opening a pull request.
+
+```sh
+cargo fmt --check
+cargo test --locked
+cargo run --locked -- --demo
+```
+
+For a live check on your current network, run `cargo run --locked -- --quick`. Keep generated CSV files out of commits.
