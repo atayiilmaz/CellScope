@@ -2,11 +2,11 @@
 
 [Download the latest release](https://github.com/atayiilmaz/CellScope/releases/latest) · [MIT license](LICENSE) · Developed by [Ata Berk Yılmaz](https://github.com/atayiilmaz)
 
-CellScope is a Rust command-line tool for troubleshooting latency on 4G and 5G routers. It pings your router and two public endpoints at the same time. On compatible devices, it also records when a serving cell ID changes so you can compare those events with latency spikes.
+CellScope is a Rust command-line tool for troubleshooting latency on Wi-Fi, Ethernet and mobile hotspots. It compares your local gateway with two public IPv4 targets. No SIM card or cellular modem is required. On compatible devices, it also records when a serving cell ID changes so you can compare those events with latency spikes.
 
 ## Quick start
 
-Download the ZIP for your platform from [Releases](https://github.com/atayiilmaz/CellScope/releases), then extract it to a writable folder. The **v0.2.0 terminal prompts are in Turkish**. The binaries are unsigned. You can also build from source.
+Download the ZIP for your platform from [Releases](https://github.com/atayiilmaz/CellScope/releases), then extract it to a writable folder. Starting with v0.3.0, the CLI is in English. The binaries are unsigned. You can also build from source.
 
 | Platform | Package | Run |
 | --- | --- | --- |
@@ -17,16 +17,29 @@ Download the ZIP for your platform from [Releases](https://github.com/atayiilmaz
 
 On macOS and Linux, run `chmod +x cellscope` if the executable bit is missing. Linux needs a working `ping` command and uses `ip` for gateway detection. On Debian and Ubuntu, the packages are `iputils-ping` and `iproute2`. Windows uses PowerShell for gateway detection.
 
-1. **Router address** — Press Enter to accept the suggested gateway. A VPN, mesh network or second router can change the default gateway. Enter the modem's private IPv4 address if needed.
-2. **Duration** — Try 300 seconds at idle and 600 seconds while gaming. If you move the router, wait for the connection to settle before repeating the test.
-3. **Signal source** — Press Enter for ping only, type `1` for ZTE or `2` for Huawei HiLink. Only query a router you are authorized to use.
+### Try it without a cellular modem
+
+Open a terminal in the extracted folder. On Windows, replace `./cellscope` with `.\cellscope.exe` in PowerShell.
+
+```sh
+./cellscope --demo
+./cellscope --quick
+```
+
+- **Offline demo** shows 12 simulated samples with a latency spike and a missing reply. It makes no network requests and writes no files.
+- **Quick check** takes 30 live samples on the current network and writes a CSV. It skips the router if no private IPv4 gateway is detected. It never queries the router's signal API.
+- **Interactive mode** starts with `./cellscope` and offers the following prompts. Use `--help` for a short summary or `--version` to check the build.
+
+1. **Router address** — Press Enter to accept the suggested gateway. A VPN, mesh network or second router can change the default gateway. Enter the router's private IPv4 address if needed, or type `-` to skip the local target.
+2. **Sample count** — Try 300 samples at idle and 600 while gaming. If you move the router, wait for the connection to settle before repeating the test.
+3. **Optional cellular readings** — With a router address selected, press Enter for ping only, type `1` for ZTE or `2` for Huawei HiLink. Only query a router you are authorized to use.
 4. **Results** — Let the test finish to see the summary. Each run saves a new `cellscope-*.csv` in the working directory. Ctrl+C stops the test without printing the summary.
 
 ## Router compatibility
 
 | Mode | Requirements | Support |
 | --- | --- | --- |
-| Ping only | Reachable private IPv4 address and ICMP replies | Works across carriers and brands. External measurements can continue if the router ignores ping. |
+| Ping only | ICMP replies from one or more targets | Works across carriers and brands. External measurements can continue if the router ignores ping. |
 | ZTE | A goform status endpoint returning JSON | Experimental. Physical devices, including the Turkcell MC8520B, still need testing. |
 | Huawei HiLink | An XML response from `/api/device/signal` | Experimental. Tested with sample data. |
 
@@ -36,7 +49,7 @@ CellScope leaves router settings and routing unchanged. It does not lock bands o
 
 ## Reading the results
 
-- **Latency** — Samples start roughly once a second. `unix_s` is the Unix timestamp at the start of the sample. An empty latency field means no valid reply arrived. A zero can represent a sub-millisecond response. Timeouts are 850 ms on Windows and about one second on macOS and Linux.
+- **Latency** — Samples start roughly once a second. `unix_s` is the Unix timestamp at the start of the sample. The `modem_ms` column stores the local gateway latency for all router types. An empty latency field means the target was skipped or no valid reply arrived. A zero can represent a sub-millisecond response. Timeouts are 850 ms on Windows and about one second on macOS and Linux.
 - **Summary** — The median describes a typical reply. The 95th percentile (p95) is the time at or below which 95% of successful replies arrived. The consecutive difference is the mean absolute difference between adjacent successful round trips.
 - **Troubleshooting** — If both public targets spike while the router stays stable, investigate the mobile link and upstream network. If all three spike, check the local connection and router load. ICMP results alone cannot establish game-server latency or in-game packet loss.
 - **Cell changes** — `radio_sample=1` marks a read attempt. `cell_change=1` means at least one reported cell ID changed since its last valid reading. Zero means no change was observed. Missing data can hide changes, and multiple cells can share a base station.
@@ -44,7 +57,7 @@ CellScope leaves router settings and routing unchanged. It does not lock bands o
 
 ## Privacy
 
-CSV files stay on your device. CellScope compares raw cell IDs in memory and leaves the two ID columns empty for compatibility. Public ping targets `1.1.1.1` and `8.8.8.8` see your source IP address. No modem password is needed. Remove identifiers, session data and full modem responses before reporting an issue.
+Live measurements are stored in local CSV files. The demo never contacts the targets listed on screen. CellScope compares raw cell IDs in memory and leaves the two ID columns empty for compatibility. Public ping targets `1.1.1.1` and `8.8.8.8` see your source IP address. No modem password is needed. Remove identifiers, session data and full modem responses before reporting an issue.
 
 ## Build from source
 
