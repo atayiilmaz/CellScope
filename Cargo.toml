@@ -1,0 +1,18 @@
+[package]
+name = "cellscope"
+version = "0.2.0"
+edition = "2024"
+authors = ["Ata Berk Yılmaz"]
+description = "Cross-platform latency and cell change monitor for 4G and 5G routers"
+publish = false
+repository = "https://github.com/atayiilmaz/CellScope"
+
+[dependencies]
+quick-xml = { version = "0.37", features = ["serialize"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1.0.157"
+
+[profile.release]
+panic = "abort"
+lto = true
+strip = true
