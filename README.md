@@ -1,56 +1,64 @@
-# CellScope 0.2.0
+# CellScope
 
-**Geliştirici • [Ata Berk Yılmaz](https://github.com/atayiilmaz)**
+[Download the latest release](https://github.com/atayiilmaz/CellScope/releases/latest) · [MIT license](LICENSE) · Developed by [Ata Berk Yılmaz](https://github.com/atayiilmaz)
 
-SIM kartlı 4G/5G modemler için yerel bağlantı ölçüm aracı. Modemin ve iki internet hedefinin gecikmesini aynı anda izle. Hücre bilgisi sunan modemlerde kimlik değişimlerini ping sıçramalarıyla karşılaştır.
+CellScope is a Rust command-line tool for troubleshooting latency on 4G and 5G routers. It pings your router and two public endpoints at the same time. On compatible devices, it also records when a serving cell ID changes so you can compare those events with latency spikes.
 
-## Başlangıç
+## Quick start
 
-Arşivi yazma iznin olan bir klasöre çıkar. Yönetici yetkisi gerekmez. Program Türkçe ve terminal tabanlıdır. Hazır derlemeler imzasızdır. İşletim sistemin engellerse kaynak koddan derleyebilirsin.
+Download the ZIP for your platform from [Releases](https://github.com/atayiilmaz/CellScope/releases), then extract it to a writable folder. The **v0.2.0 terminal prompts are in Turkish**. The binaries are unsigned. You can also build from source.
 
-| Sistem | Çalıştırma |
-|---|---|
-| Windows x64 | cellscope.exe dosyasını aç |
-| macOS Apple Silicon (M1, M2 ve sonrası) | Terminalde klasöre geç, `./cellscope` çalıştır |
-| macOS Intel | Intel arşivindeki `./cellscope` dosyasını çalıştır |
-| Linux x64 | Klasörde `./cellscope` çalıştır. iputils ping ve otomatik adres için iproute2 gerekir |
+| Platform | Package | Run |
+| --- | --- | --- |
+| Windows x64 | `cellscope-windows-x64.zip` | Open `cellscope.exe` |
+| Linux x64 | `cellscope-linux-x64.zip` | Run `./cellscope` in a terminal |
+| macOS Apple silicon | `cellscope-macos-arm64.zip` | Run `./cellscope` in Terminal |
+| macOS Intel | `cellscope-macos-x64.zip` | Run `./cellscope` in Terminal |
 
-Linux veya macOS'ta çalıştırma izni eksikse `chmod +x cellscope` kullan. Debian/Ubuntu paketleri `iputils-ping` ve `iproute2`. Windows'ta PowerShell otomatik adres tespiti içindir.
+On macOS and Linux, run `chmod +x cellscope` if the executable bit is missing. Linux needs a working `ping` command and uses `ip` for gateway detection. On Debian and Ubuntu, the packages are `iputils-ping` and `iproute2`. Windows uses PowerShell for gateway detection.
 
-1. Modem adresini doğrula. VPN, mesh veya ikinci router varsa varsayılan ağ geçidi farklı olabilir. Gerekirse modemin erişilebilir özel IPv4 adresini gir.
-2. Boşta 300 saniye, sonra oyunda 600 saniye ölç. Her çalıştırmada yeni kayıt açılır. Modem konumunu değiştirirsen bağlantının oturmasını bekle.
-3. Genel ölçüm için Enter, ZTE için 1, Huawei HiLink için 2 seç. Yalnızca kendi modemin için uygun seçeneği kullan.
-4. Özet için ölçümün tamamlanmasını bekle. Ctrl+C özet olmadan çıkar. Kayıtlar çalışılan klasörde cellscope-*.csv adıyla saklanır.
+1. **Router address** — Press Enter to accept the suggested gateway. A VPN, mesh network or second router can change the default gateway. Enter the modem's private IPv4 address if needed.
+2. **Duration** — Try 300 seconds at idle and 600 seconds while gaming. If you move the router, wait for the connection to settle before repeating the test.
+3. **Signal source** — Press Enter for ping only, type `1` for ZTE or `2` for Huawei HiLink. Only query a router you are authorized to use.
+4. **Results** — Let the test finish to see the summary. Each run saves a new `cellscope-*.csv` in the working directory. Ctrl+C stops the test without printing the summary.
 
-## Uyumluluk
+## Router compatibility
 
-| Seçim | Gereksinim | Durum |
-|---|---|---|
-| Genel | Erişilebilir yerel IPv4 modem, ICMP yanıtları | Marka ve operatörden bağımsız. Modem ICMP engellerse dış ölçümler sürebilir |
-| ZTE | goform durum sorgusu, JSON | Deneysel. Turkcell MC8520B dahil fiziksel cihaz doğrulaması bekliyor |
-| Huawei HiLink | /api/device/signal, XML | Deneysel. Örnek yanıtla test edildi |
+| Mode | Requirements | Support |
+| --- | --- | --- |
+| Ping only | Reachable private IPv4 address and ICMP replies | Works across carriers and brands. External measurements can continue if the router ignores ping. |
+| ZTE | A goform status endpoint returning JSON | Experimental. Physical devices, including the Turkcell MC8520B, still need testing. |
+| Huawei HiLink | An XML response from `/api/device/signal` | Experimental. Tested with sample data. |
 
-Modem sorgusu beş ölçümde bir, sade HTTP üzerinden yapılır. Giriş, HTTPS, yönlendirme veya özel oturum isteyen yazılımlar desteklenmez. İlk sorguda tanınan alan yoksa yalnızca ping sürer. USB modem, seri port, MBIM veya QMI bağlantısı için doğrudan sürücü bulunmuyor. Uygulama bandı veya hücreyi kilitlemez, ayar değiştirmez ve VPN kurmaz.
+CellScope attempts a read-only HTTP request every five samples when a modem driver is selected. If the first response has no recognized fields, the rest of the run uses ping only. Firmware requiring login, HTTPS, redirects or a dedicated session is unsupported. There is no direct USB, serial, MBIM or QMI driver.
 
-## Kayıtları yorumlama
+CellScope leaves router settings and routing unchanged. It does not lock bands or cells or set up a VPN.
 
-- unix_s örnek başlangıcının Unix zamanıdır. Yaklaşık saniyede bir ölçüm yapılır. Boş gecikme alanı geçerli yanıt alınamadığını, 0 ise 1 ms altına yuvarlanabilen süreyi belirtir. Zaman aşımı Windows'ta 850 ms, diğer platformlarda yaklaşık 1 saniyedir.
-- Medyan tipik gecikmeyi, p95 yanıtların %95'inin altında veya eşit olduğu süreyi gösterir. Ardışık fark peş peşe başarılı RTT ölçümlerinin ortalama mutlak farkıdır.
-- Modem sabitken iki dış hedef de yükseliyorsa mobil bağlantıyı ve internet yolunu incele. Üçü de yükseliyorsa yerel bağlantıyı ve modem yükünü kontrol et. ICMP yanıtları CS2 sunucusunun gecikmesini veya oyun paketlerinin kaybını doğrudan ölçmez.
-- radio_sample=1 okuma denemesidir. cell_change=1 en az bir hücre kimliğinin son geçerli örneğe göre değiştiğini belirtir. 0 değişim gözlenmediği anlamına gelir. Veri yokken aynı hücrede kalındığı sonucuna varılamaz. Hücre değişimi her zaman baz istasyonu değişimi anlamına gelmez.
-- Sinyal değerleri cihazın ilettiği biçimdedir. HiLink rsrp, rsrq, sinr alanları LTE sütunlarına eşlenir. Firmware ve ağ moduna göre doğrula.
+## Reading the results
 
-## Gizlilik
+- **Latency** — Samples start roughly once a second. `unix_s` is the Unix timestamp at the start of the sample. An empty latency field means no valid reply arrived. A zero can represent a sub-millisecond response. Timeouts are 850 ms on Windows and about one second on macOS and Linux.
+- **Summary** — The median describes a typical reply. The 95th percentile (p95) is the time at or below which 95% of successful replies arrived. The consecutive difference is the mean absolute difference between adjacent successful round trips.
+- **Troubleshooting** — If both public targets spike while the router stays stable, investigate the mobile link and upstream network. If all three spike, check the local connection and router load. ICMP results alone cannot establish game-server latency or in-game packet loss.
+- **Cell changes** — `radio_sample=1` marks a read attempt. `cell_change=1` means at least one reported cell ID changed since its last valid reading. Zero means no change was observed. Missing data can hide changes, and multiple cells can share a base station.
+- **Signal** — Values retain the router's formatting. The HiLink driver maps `rsrp`, `rsrq` and `sinr` to the LTE columns. Check the meaning against your firmware and network mode.
 
-Ölçümler sadece yerel CSV'ye kaydedilir. Ham hücre kimlikleri bellekte karşılaştırılır. Eski CSV şeması için iki kimlik sütunu boş bırakılır. Dış ICMP hedefleri 1.1.1.1 ve 8.8.8.8 kaynak IP adresini görür. Modem parolası gerekmez. Sorun bildirirken özel verileri, oturumları veya tam modem yanıtını paylaşma.
+## Privacy
 
-## Kaynaktan çalıştırma
+CSV files stay on your device. CellScope compares raw cell IDs in memory and leaves the two ID columns empty for compatibility. Public ping targets `1.1.1.1` and `8.8.8.8` see your source IP address. No modem password is needed. Remove identifiers, session data and full modem responses before reporting an issue.
 
-Rust 1.88 veya sonrası ve platformun derleme araçları gerekir.
+## Build from source
+
+Install Rust 1.88 or later and the build tools for your platform.
 
 ```sh
+git clone https://github.com/atayiilmaz/CellScope.git
+cd CellScope
 cargo test --locked
 cargo run --release --locked
 ```
 
-Yeni modem desteği için CONTRIBUTING.md dosyasına bak. GitHub Actions üç işletim sisteminde test ve derleme yapacak şekilde hazırlandı. Yayından önce lisans seç ve paketleri gerçek cihazlarda doğrula.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for guidance on adding modem drivers. GitHub Actions tests and builds the project on Windows, Linux and macOS.
+
+## License
+
+[MIT](LICENSE) © 2026 Ata Berk Yılmaz
