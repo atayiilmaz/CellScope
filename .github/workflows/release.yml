@@ -33,6 +33,14 @@ jobs:
           persist-credentials: false
       - run: cargo test --locked
       - run: cargo build --release --locked
+      - name: Verify offline mode
+        shell: python
+        run: |
+          import pathlib, subprocess
+          exe = pathlib.Path("target/release/${{ matrix.bin }}").resolve()
+          output = subprocess.check_output([str(exe), "--demo"], timeout=10)
+          assert b"OFFLINE DEMO" in output and b"unanswered 1/12" in output
+          assert not list(pathlib.Path.cwd().glob("cellscope-*.csv"))
       - name: Package executable and documentation
         shell: python
         run: |
@@ -77,5 +85,5 @@ jobs:
           sha256sum cellscope-*.zip > SHA256SUMS.txt
           gh release create "v$version" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "CellScope v$version" \
-            --notes "Download the ZIP for your system, extract it and run cellscope.exe on Windows or ./cellscope on macOS and Linux. Each archive includes the executable, English README and MIT license. The CLI prompts are in Turkish. Binaries are unsigned. ZTE and Huawei HiLink support is experimental. Use SHA256SUMS.txt to verify the archives." \
+            --notes "Download the ZIP for your system, extract it and run cellscope.exe on Windows or ./cellscope on macOS and Linux. Each archive includes the executable, English README and MIT license. The CLI is in English. Try --demo offline or --quick on any IPv4 network. No cellular modem is required. Binaries are unsigned. ZTE and Huawei HiLink support is experimental. Use SHA256SUMS.txt to verify the archives." \
             cellscope-*.zip SHA256SUMS.txt
