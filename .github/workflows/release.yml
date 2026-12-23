@@ -21,9 +21,6 @@ jobs:
             package: linux-x64
             bin: cellscope
           - os: macos-15-intel
-            package: macos-arm64
-            bin: cellscope
-          - os: macos-15-intel
             package: macos-x64
             bin: cellscope
     runs-on: ${{ matrix.os }}
@@ -42,23 +39,26 @@ jobs:
           assert b"OFFLINE DEMO" in output and b"NETWORK REPORT" in output and b"1/12 (8.3%)" in output
           assert not list(pathlib.Path.cwd().glob("cellscope-*.csv"))
       - name: Cross-compile for Apple silicon after native Intel tests
-        if: matrix.package == 'macos-arm64'
+        if: matrix.package == 'macos-x64'
         run: |
           rustup target add aarch64-apple-darwin
           cargo build --release --locked --target aarch64-apple-darwin
-          cp target/aarch64-apple-darwin/release/cellscope target/release/cellscope
-          file target/release/cellscope | grep arm64
+          file target/aarch64-apple-darwin/release/cellscope | grep arm64
       - name: Package executable and documentation
         shell: python
         run: |
           import pathlib, zipfile
-          binary = pathlib.Path("target/release/${{ matrix.bin }}")
-          assert binary.stat().st_size > 0
-          with zipfile.ZipFile("cellscope-${{ matrix.package }}.zip", "w", zipfile.ZIP_DEFLATED) as z:
-              z.write(binary, binary.name)
-              z.write("LICENSE")
-              z.write("README.md")
-              assert z.testzip() is None
+          packages = {"${{ matrix.package }}": pathlib.Path("target/release/${{ matrix.bin }}")}
+          if "macos-x64" in packages:
+              packages["macos-arm64"] = pathlib.Path("target/aarch64-apple-darwin/release/cellscope")
+          for name, binary in packages.items():
+              assert binary.stat().st_size > 0
+              with zipfile.ZipFile(f"cellscope-{name}.zip", "w", zipfile.ZIP_DEFLATED) as z:
+                  z.write(binary, binary.name)
+                  z.write("LICENSE")
+                  z.write("README.md")
+                  z.write("docs/dashboard.webp")
+                  assert z.testzip() is None
       - uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.package }}
