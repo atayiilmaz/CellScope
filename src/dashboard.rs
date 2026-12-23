@@ -71,7 +71,7 @@ impl Watch {
         }
         for d in list {
             if self.seen.insert(d.mac.clone()) && !baseline {
-                let title = if source.contains("cache") {
+                let title = if d.origin == "Neighbor" {
                     "New device observed"
                 } else {
                     "New router client"
@@ -99,8 +99,9 @@ fn mock(i: u64) -> (Vec<Device>, Wifi) {
         .enumerate()
         .map(|(j, name)| Device {
             name: name.to_string(),
+            origin: "Demo",
             mac: format!("02:00:00:00:01:0{j}"),
-            ip: format!("192.168.1.{}", 12 + j),
+            ip: format!("192.168.1.{}", 13 + j),
         })
         .collect();
     (
@@ -110,10 +111,14 @@ fn mock(i: u64) -> (Vec<Device>, Wifi) {
             ap: if i < 3 { "AP 1" } else { "AP 2" }.into(),
             strength: Some(if (4..7).contains(&i) { -79 } else { -52 }),
             unit: "dBm".into(),
+            channel: "44 (5 GHz)".into(),
+            noise: Some(-93),
+            rate: "866".into(),
+            phy: "802.11ac".into(),
         },
     )
 }
-fn collect(shared: Arc<Mutex<String>>, demo: bool, router: Option<(String, Ipv4Addr)>) {
+fn collect(shared: Arc<Mutex<String>>, demo: bool, router: Option<(String, Option<Ipv4Addr>)>) {
     let path = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         .map(std::path::PathBuf::from)
         .unwrap_or_default()
@@ -147,19 +152,86 @@ fn collect(shared: Arc<Mutex<String>>, demo: bool, router: Option<(String, Ipv4A
     let mut source = "";
     let mut saved = true;
     let mut live = VecDeque::new();
+    let mut discovery = Discovery::default();
+    let mut gw = None;
+    let mut own = None;
+    let mut radio: Option<Vec<String>> = None;
+    let mut latency = VecDeque::new();
+    let mut session = [0u64; 2];
+    let mut first = BTreeMap::new();
+    let mut target = None;
     for i in 0u64.. {
         let start = std::time::Instant::now();
         if demo {
             source = "Simulated clients";
-            (devices, wifi) = mock(i)
+            (devices, wifi) = mock(i);
+            gw = Some(Ipv4Addr::new(192, 168, 1, 1));
+            own = Some(Ipv4Addr::new(192, 168, 1, 12));
+            discovery = Discovery {
+                reported: Some(devices.len()),
+                status: "Simulated router response.".into(),
+                ..Default::default()
+            };
+            radio = Some(
+                [
+                    "5G NSA", "", "", "n78", "-89", "-10", "18", "-82", "-9", "22",
+                ]
+                .map(String::from)
+                .to_vec(),
+            );
+            latency.push_back(Some([3, 4, 9, 5, 4, 2, 6][i as usize % 7]));
         } else {
             if i % 4 == 0 {
-                wifi = crate::network::wifi()
+                let next = crate::gateway();
+                let addr = next.and_then(local_ip);
+                if next != gw || addr != own {
+                    latency.clear();
+                    first.clear();
+                    watch.seen.clear();
+                    watch.source.clear();
+                    gw = next;
+                    own = addr;
+                }
+                wifi = crate::network::wifi();
+            }
+            target = router
+                .as_ref()
+                .and_then(|(kind, ip)| Some((kind.as_str(), (*ip).or(gw)?)));
+            if i % 4 == 0 {
+                radio = target.and_then(|(kind, ip)| {
+                    if kind == "--zte" {
+                        crate::Driver::Zte
+                    } else {
+                        crate::Driver::Huawei
+                    }
+                    .read(ip)
+                });
+            }
+            if let Some(ip) = gw {
+                latency.push_back(crate::ping(ip));
             }
             if i % 2 == 0 {
-                (source, devices) = clients(router.as_ref().map(|(kind, ip)| (kind.as_str(), *ip)))
+                (discovery, devices) = clients(target, gw, own);
+                if router.is_some() && target.is_none() {
+                    discovery.status =
+                        "No private gateway detected. Specify a private router IPv4 address.".into()
+                }
+                source = if discovery.reported.is_some() {
+                    "Router + local cache"
+                } else if discovery.cache {
+                    "Local neighbor cache"
+                } else {
+                    "Device data unavailable"
+                };
             }
         }
+        if latency.len() > 60 {
+            latency.pop_front();
+        }
+        for d in &devices {
+            first.entry(d.mac.clone()).or_insert_with(now);
+        }
+        first.retain(|k, _| devices.iter().any(|d| &d.mac == k));
         watch.update(source, &devices, wifi.clone());
         let t = now();
         let dt = t.saturating_sub(stamp);
@@ -177,12 +249,22 @@ fn collect(shared: Arc<Mutex<String>>, demo: bool, router: Option<(String, Ipv4A
         let speed = bytes.map(|v| v.map(|b| b as f64 * 8.0 / dt.max(1) as f64 / 1e6));
         stamp = t;
         if let Some([rx, tx]) = bytes {
+            session[0] += rx;
+            session[1] += tx;
             let h = history.entry(t / 900 * 900).or_default();
             h[0] += rx;
             h[1] += tx;
             h[2] = h[2].max(devices.len() as u64);
             history.retain(|&k, _| t.saturating_sub(k) < 400 * 86400);
-            live.push_back(json!([t, speed, devices.len()]));
+            live.push_back(json!([
+                t,
+                speed,
+                if devices.is_empty() && discovery.reported.is_none() {
+                    None
+                } else {
+                    Some(devices.len())
+                }
+            ]));
             if live.len() > 60 {
                 live.pop_front();
             }
@@ -194,7 +276,7 @@ fn collect(shared: Arc<Mutex<String>>, demo: bool, router: Option<(String, Ipv4A
                     .is_ok();
             }
         }
-        let body = json!({"time":t,"demo":demo,"source":source,"devices":devices,"wifi":wifi,"alerts":watch.log,"speed":speed,"live":live,"saved":saved,"history":history.range(t.saturating_sub(35*86400)..).map(|(k,v)|(*k,v)).collect::<Vec<_>>(),"months":monthly(&history)});
+        let body = json!({"discovery":discovery,"gateway":gw,"own":own,"router":target.map(|(_,ip)|ip),"latency":latency,"first":first,"interfaces":prev.keys().collect::<Vec<_>>(),"session":session,"radio":radio.as_ref().map(|v|[&v[0],&v[3],&v[4],&v[5],&v[6],&v[7],&v[8],&v[9]]),"time":t,"demo":demo,"source":source,"devices":devices,"wifi":wifi,"alerts":watch.log,"speed":speed,"live":live,"saved":saved,"history":history.range(t.saturating_sub(35*86400)..).map(|(k,v)|(*k,v)).collect::<Vec<_>>(),"months":monthly(&history)});
         *shared.lock().unwrap() = body.to_string();
         thread::sleep(
             Duration::from_secs(if demo { 3 } else { 5 }).saturating_sub(start.elapsed()),
@@ -260,8 +342,13 @@ pub fn run(args: &[String]) -> io::Result<()> {
             false,
             Some((
                 d.clone(),
-                oip(ip)
-                    .ok_or_else(|| io::Error::other("Expected a private router IPv4 address"))?,
+                if ip == "auto" {
+                    None
+                } else {
+                    Some(oip(ip).ok_or_else(|| {
+                        io::Error::other("Expected auto or a private router IPv4 address")
+                    })?)
+                },
             )),
         ),
         _ => {

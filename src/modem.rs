@@ -79,42 +79,94 @@ impl Driver {
         }
     }
     pub fn read(self, ip: Ipv4Addr) -> Option<Vec<String>> {
-        self.decode(&get_status(ip, &self.path())?)
+        self.decode(&get_status(ip, &self.path()).ok()?)
     }
 }
-pub(crate) fn get_status(ip: Ipv4Addr, path: &str) -> Option<String> {
+pub(crate) fn get_status(ip: Ipv4Addr, path: &str) -> std::io::Result<String> {
+    use std::io::Error;
     if !ip.is_private() {
-        return None;
+        return Err(Error::other("Expected a private IPv4 address"));
     }
-    let d = D::from_millis(600);
-    let mut s = TcpStream::connect_timeout(&SocketAddr::from((ip, 80)), d).ok()?;
-    s.set_read_timeout(Some(d)).ok()?;
-    s.set_write_timeout(Some(d)).ok()?;
+    let d = D::from_millis(1400);
+    let mut s = TcpStream::connect_timeout(&SocketAddr::from((ip, 80)), d)?;
+    s.set_write_timeout(Some(d))?;
     write!(
         s,
-        "GET {} HTTP/1.0\r\nHost: {ip}\r\nConnection: close\r\n\r\n",
-        path
-    )
-    .ok()?;
+        "GET {path} HTTP/1.0\r\nHost: {ip}\r\nReferer: http://{ip}/\r\nConnection: close\r\n\r\n"
+    )?;
     let end = std::time::Instant::now() + d;
     let mut bytes = Vec::new();
     let mut buf = [0; 4096];
     loop {
-        s.set_read_timeout(Some(end.checked_duration_since(std::time::Instant::now())?))
-            .ok()?;
-        let n = s.read(&mut buf).ok()?;
+        s.set_read_timeout(Some(
+            end.checked_duration_since(std::time::Instant::now())
+                .ok_or_else(|| Error::other("Router read timed out"))?,
+        ))?;
+        let n = s.read(&mut buf)?;
         if n == 0 {
             break;
         }
-        if bytes.len() + n > 65536 {
-            return None;
+        if bytes.len() + n > 262144 {
+            return Err(Error::other("Router response exceeded 256 KiB"));
         }
         bytes.extend_from_slice(&buf[..n]);
     }
-    let raw = std::str::from_utf8(&bytes).ok()?;
-    let (head, body) = raw.split_once("\r\n\r\n")?;
-    if head.split_whitespace().nth(1)? != "200" {
-        return None;
+    response(&bytes)
+}
+fn response(bytes: &[u8]) -> std::io::Result<String> {
+    use std::io::Error;
+    let raw =
+        std::str::from_utf8(bytes).map_err(|_| Error::other("Unsupported response encoding"))?;
+    let (head, body) = raw
+        .split_once("\r\n\r\n")
+        .ok_or_else(|| Error::other("Incomplete HTTP response"))?;
+    let code = head
+        .split_whitespace()
+        .nth(1)
+        .and_then(|x| x.parse::<u16>().ok())
+        .unwrap_or_default();
+    let reason = match code {
+        200 => "",
+        401 | 403 => "Access denied. Check the client list in the router admin page.",
+        300..=399 => "Redirect. This firmware may require HTTPS or a login.",
+        404 => "Client API not found. Check the model and router address.",
+        _ => "Unexpected router response.",
+    };
+    if code != 200 {
+        return Err(Error::other(format!("HTTP {code} · {reason}")));
     }
-    Some(body.to_owned())
+    if head.lines().any(|h| {
+        h.split_once(':').is_some_and(|(k, v)| {
+            k.eq_ignore_ascii_case("transfer-encoding") && v.trim().eq_ignore_ascii_case("chunked")
+        })
+    }) {
+        let mut rest = body;
+        let mut decoded = String::new();
+        let bad = || Error::other("Invalid HTTP chunk");
+        loop {
+            let (len, tail) = rest.split_once("\r\n").ok_or_else(bad)?;
+            let n = usize::from_str_radix(len.split(';').next().unwrap().trim(), 16)
+                .map_err(|_| bad())?;
+            if n == 0 {
+                return Ok(decoded);
+            }
+            decoded.push_str(tail.get(..n).ok_or_else(bad)?);
+            rest = tail[n..].strip_prefix("\r\n").ok_or_else(bad)?;
+        }
+    }
+    Ok(body.into())
+}
+#[test]
+fn router_responses() {
+    assert!(
+        response(b"HTTP/1.1 403 Forbidden\r\n\r\n")
+            .unwrap_err()
+            .to_string()
+            .contains("Access denied")
+    );
+    assert_eq!(
+        response(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n")
+            .unwrap(),
+        "{}"
+    );
 }

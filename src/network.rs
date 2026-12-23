@@ -7,6 +7,7 @@ pub struct Device {
     pub ip: String,
     pub mac: String,
     pub name: String,
+    pub origin: &'static str,
 }
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Wifi {
@@ -14,6 +15,10 @@ pub struct Wifi {
     pub ap: String,
     pub strength: Option<i32>,
     pub unit: String,
+    pub channel: String,
+    pub noise: Option<i32>,
+    pub rate: String,
+    pub phy: String,
 }
 pub type Counters = BTreeMap<String, [u64; 2]>;
 
@@ -58,6 +63,7 @@ fn device(ip: &str, id: &str, name: &str) -> Option<Device> {
     Some(Device {
         ip: ip.to_string(),
         mac: mac(id)?,
+        origin: "Router",
         name: name.chars().filter(|c| !c.is_control()).take(64).collect(),
     })
 }
@@ -84,10 +90,17 @@ fn neighbors(s: &str) -> Vec<Device> {
 
 fn zte(s: &str) -> Option<Vec<Device>> {
     let v: serde_json::Value = serde_json::from_str(s).ok()?;
-    let list = v
+    let field = v
         .get("station_list")
-        .or_else(|| v.get("stations"))?
-        .as_array()?;
+        .or_else(|| v.get("stations"))
+        .unwrap_or(&v);
+    let decoded: serde_json::Value;
+    let list = if let Some(text) = field.as_str() {
+        decoded = serde_json::from_str(text).ok()?;
+        decoded.as_array()?
+    } else {
+        field.as_array()?
+    };
     let devices: Vec<_> = list
         .iter()
         .filter_map(|item| {
@@ -97,9 +110,23 @@ fn zte(s: &str) -> Option<Vec<Device>> {
                     .unwrap_or("")
             };
             device(
-                get(&["ip_addr", "ip", "ip_address"]),
-                get(&["mac_addr", "mac", "mac_address"]),
-                get(&["hostname", "host_name", "name"]),
+                get(&[
+                    "ip_addr",
+                    "ip",
+                    "ip_address",
+                    "ipAddr",
+                    "ipAddress",
+                    "IPAddress",
+                ]),
+                get(&[
+                    "mac_addr",
+                    "mac",
+                    "mac_address",
+                    "macAddr",
+                    "macAddress",
+                    "MACAddress",
+                ]),
+                get(&["hostname", "host_name", "hostName", "device_name", "name"]),
             )
         })
         .collect();
@@ -137,47 +164,174 @@ fn huawei(s: &str) -> Option<Vec<Device>> {
             .collect(),
     )
 }
-pub fn clients(router: Option<(&str, Ipv4Addr)>) -> (&'static str, Vec<Device>) {
-    let (source, mut list) = match router {
-        Some(("--zte", ip)) => (
-            "ZTE station list",
-            get_status(
-                ip,
-                "/goform/goform_get_cmd_process?isTest=false&cmd=station_list&multi_data=1",
-            )
-            .and_then(|s| zte(&s)),
-        ),
-        Some((_, ip)) => (
-            "Huawei WLAN clients",
-            get_status(ip, "/api/wlan/host-list").and_then(|s| huawei(&s)),
-        ),
-        None => ("", None),
-    };
-    let mut title = source;
-    if list.is_none() {
-        title = if router.is_some() {
-            "Router unavailable · neighbor cache"
-        } else {
-            "Local neighbor cache"
-        };
-        let output = if cfg!(target_os = "linux") {
-            cmd("ip", &["-4", "neigh", "show"])
-        } else if cfg!(windows) {
-            cmd("arp.exe", &["-a"])
-        } else {
-            cmd("/usr/sbin/arp", &["-an"])
-        };
-        if output.is_none() {
-            return ("Device data unavailable", vec![]);
-        }
-        list = output.map(|s| neighbors(&s));
-    }
-    let mut v = list.unwrap_or_default();
-    v.sort_by(|a, b| a.mac.cmp(&b.mac));
-    v.dedup_by(|a, b| a.mac == b.mac);
-    (title, v)
+#[derive(Default, Serialize)]
+pub struct Discovery {
+    pub status: String,
+    pub reported: Option<usize>,
+    pub local: usize,
+    pub cache: bool,
 }
-
+fn ipv6_neighbors(s: &str) -> Vec<Device> {
+    s.lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            let ip = words
+                .next()?
+                .split('%')
+                .next()?
+                .parse::<std::net::Ipv6Addr>()
+                .ok()?;
+            if ip.is_multicast()
+                || ip.is_loopback()
+                || ip.is_unspecified()
+                || line.contains("FAILED")
+                || line.contains("INCOMPLETE")
+            {
+                return None;
+            }
+            let id = words.find_map(mac)?;
+            Some(Device {
+                ip: ip.to_string(),
+                mac: id,
+                name: String::new(),
+                origin: "Neighbor",
+            })
+        })
+        .collect()
+}
+fn read_router(kind: &str, ip: Ipv4Addr) -> Result<Vec<Device>, String> {
+    let z = kind == "--zte";
+    let path = if z {
+        "/goform/goform_get_cmd_process?isTest=false&cmd=station_list&multi_data=1"
+    } else {
+        "/api/wlan/host-list"
+    };
+    let body = get_status(ip, path).map_err(|e| format!("Router HTTP · {e}"))?;
+    let clients = if z { zte(&body) } else { huawei(&body) };
+    clients.ok_or_else(|| {
+        let prefix = body
+            .trim_start()
+            .chars()
+            .take(128)
+            .collect::<String>()
+            .to_ascii_lowercase();
+        if prefix.contains("<html") || prefix.contains("<!doctype") {
+            "Router returned a web page. Check for a login in the admin panel."
+        } else if body.is_empty() {
+            "Router returned an empty response."
+        } else {
+            "No readable client list. This firmware may require a login or a different API."
+        }
+        .into()
+    })
+}
+fn merge(
+    mut reported: Option<Vec<Device>>,
+    local: Vec<Device>,
+    gw: Option<Ipv4Addr>,
+    own: Option<Ipv4Addr>,
+) -> (Vec<Device>, Option<usize>) {
+    let excluded = |d: &Device| {
+        d.ip.parse::<Ipv4Addr>()
+            .is_ok_and(|ip| Some(ip) == gw || Some(ip) == own)
+    };
+    let mut by_mac = BTreeMap::new();
+    if let Some(devices) = &mut reported {
+        for d in devices.drain(..).filter(|d| !excluded(d)) {
+            by_mac.insert(d.mac.clone(), d);
+        }
+    }
+    let count = reported.map(|_| by_mac.len());
+    let skip: Vec<_> = local
+        .iter()
+        .filter(|d| excluded(d))
+        .map(|d| d.mac.clone())
+        .collect();
+    for mut d in local {
+        if skip.contains(&d.mac) {
+            continue;
+        }
+        d.origin = "Neighbor";
+        by_mac.entry(d.mac.clone()).or_insert(d);
+    }
+    let mut devices: Vec<_> = by_mac.into_values().collect();
+    devices.sort_by_key(|d| d.origin == "Neighbor");
+    (devices, count)
+}
+pub fn clients(
+    router: Option<(&str, Ipv4Addr)>,
+    gw: Option<Ipv4Addr>,
+    own: Option<Ipv4Addr>,
+) -> (Discovery, Vec<Device>) {
+    let mut info = Discovery::default();
+    let reported = match router {
+        Some((kind, ip)) => match read_router(kind, ip) {
+            Ok(v) => {
+                info.status = "Router client list received.".into();
+                Some(v)
+            }
+            Err(e) => {
+                info.status = e;
+                None
+            }
+        },
+        None => {
+            info.status =
+                "Local observations only. Use --dashboard --zte auto on a trusted ZTE network."
+                    .into();
+            None
+        }
+    };
+    let (v4, v6) = if cfg!(target_os = "linux") {
+        (
+            cmd("ip", &["-4", "neigh", "show"]),
+            cmd("ip", &["-6", "neigh", "show"]),
+        )
+    } else if cfg!(windows) {
+        (
+            cmd("arp.exe", &["-a"]),
+            cmd("netsh.exe", &["interface", "ipv6", "show", "neighbors"]),
+        )
+    } else {
+        (
+            cmd("/usr/sbin/arp", &["-an"]),
+            cmd("/usr/sbin/ndp", &["-an"]),
+        )
+    };
+    info.cache = v4.is_some() || v6.is_some();
+    let mut local = neighbors(&v4.unwrap_or_default());
+    local.extend(ipv6_neighbors(&v6.unwrap_or_default()));
+    let (list, count) = merge(reported, local, gw, own);
+    info.reported = count;
+    info.local = list.len() - count.unwrap_or(0);
+    (info, list)
+}
+pub fn local_ip(gw: Ipv4Addr) -> Option<Ipv4Addr> {
+    let s = std::net::UdpSocket::bind(("0.0.0.0", 0)).ok()?;
+    s.connect((gw, 80)).ok()?;
+    match s.local_addr().ok()?.ip() {
+        std::net::IpAddr::V4(ip) => Some(ip),
+        _ => None,
+    }
+}
+#[test]
+fn merge_clients() {
+    let r = zte(
+        r#"{"station_list":"[{\"ipAddr\":\"192.168.1.3\",\"macAddr\":\"02:01:02:03:04:05\"}]"}"#,
+    );
+    let mut local = neighbors(
+        "? (192.168.1.1) at a:b:c:d:e:f on en0 ifscope [ethernet]\n? (192.168.1.3) at 2:1:2:3:4:5 on en0",
+    );
+    local.extend(ipv6_neighbors(
+        "fe80::32%en0 2:1:2:3:4:5 en0 7s S\nfe80::34%en0 2:1:2:3:4:6 en0 7s S",
+    ));
+    let (v, n) = merge(r, local, Some(Ipv4Addr::new(192, 168, 1, 1)), None);
+    assert_eq!(n, Some(1));
+    assert_eq!(v.len(), 2);
+    assert_eq!(v[0].origin, "Router");
+    assert_eq!(v[1].ip, "fe80::34");
+    assert_eq!(merge(None, vec![], None, None).1, None);
+}
 fn field<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     text.lines().find_map(|l| {
         let (k, v) = l.split_once(':')?;
@@ -194,6 +348,9 @@ pub fn wifi() -> Wifi {
             .and_then(mac)
             .unwrap_or_default();
         w.strength = field(&s, "Signal").and_then(|n| n.trim_end_matches('%').parse().ok());
+        w.channel = field(&s, "Channel").unwrap_or("").into();
+        w.rate = field(&s, "Transmit rate (Mbps)").unwrap_or("").into();
+        w.phy = field(&s, "Radio type").unwrap_or("").into();
         w.unit = "%".into()
     } else if cfg!(target_os = "macos") {
         let s =
@@ -215,6 +372,20 @@ pub fn wifi() -> Wifi {
                     .as_str()
                     .or_else(|| link["spairport_network_signal_noise"].as_str())
                     .and_then(|n| n.split_whitespace().next()?.parse().ok());
+                let val = |key: &str| {
+                    link[key]
+                        .as_str()
+                        .map(str::to_owned)
+                        .or_else(|| link[key].as_u64().map(|x| x.to_string()))
+                        .unwrap_or_default()
+                };
+                w.channel = val("spairport_network_channel");
+                w.rate = val("spairport_network_rate");
+                w.phy = val("spairport_network_phymode");
+                w.noise = link["spairport_signal_noise"]
+                    .as_str()
+                    .or_else(|| link["spairport_network_signal_noise"].as_str())
+                    .and_then(|s| s.split_once('/')?.1.split_whitespace().next()?.parse().ok());
                 w.unit = "dBm".into();
             }
         }

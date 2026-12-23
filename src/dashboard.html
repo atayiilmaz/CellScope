@@ -4,8 +4,13 @@
 *{box-sizing:border-box}body{margin:0;background:#f2f5f6;color:#162e39;font:14px system-ui,sans-serif;font-variant-numeric:tabular-nums}
 nav{background:#102e3b;color:white}nav>div,main{max-width:1180px;padding:0 28px;margin:auto}nav>div,header,.flex,.pair,.leg,.tags{display:flex;align-items:center;gap:12px}nav>div{height:68px}strong{font-size:19px;letter-spacing:-.7px}nav svg{width:33px}small,.muted,footer{color:#586f7a;font-size:12px;line-height:1.6}nav small{color:#bdd5da}button,select,input{font:inherit;border-radius:8px;padding:8px 13px;border:1px solid #dbe3e7;background:#fff;color:inherit;cursor:pointer}button:hover,select:hover{border-color:#098477}nav button{color:white;background:#234553;border-color:#41616e;font-size:13px}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #3ce1c0}header,.pair{justify-content:space-between}header{margin:30px 0 22px}h1,h2,p{margin:0}h1{font-size:30px;letter-spacing:-1.2px}h2{font-size:17px;letter-spacing:-.4px}header p{margin-top:6px}.chip{font-size:12px;font-weight:600;color:#076957;background:#d8f5e9;border-radius:20px;padding:6px 12px}.chip:before{content:'●';margin-right:7px}.warn{background:#ffedcf;color:#894800}.tiles,.grid{display:grid;gap:16px;margin-bottom:16px}.tiles{grid-template-columns:repeat(4,1fr)}.grid{grid-template-columns:minmax(0,1.85fr) minmax(300px,1fr)}section{border-radius:16px;border:1px solid #dfe7ea;background:white;padding:20px;min-width:0;box-shadow:0 2px 3px #14334204}article{font-size:12px;color:#516771;font-weight:600}.big{font-size:28px;font-weight:650;letter-spacing:-1px;margin:6px 0;overflow-wrap:anywhere}.unit{font-size:14px;font-weight:500;letter-spacing:0;margin-left:5px;color:#58717d}.tabs{display:flex;background:#eff3f5;padding:3px;border-radius:9px}.tabs button{background:none;border:none;padding:6px 11px;font-size:12px;color:#58717d}.tabs .on{background:white;color:#123943;box-shadow:0 1px 4px #14334218;font-weight:650}.leg{font-size:12px;margin:18px 0 2px;gap:18px;flex-wrap:wrap}.dot{display:inline-block;width:9px;height:9px;border-radius:3px;background:#008f7d;margin-right:6px}.blue{background:#526ee6}.teal{color:#008574}.indigo{color:#4664d6}canvas{display:block;width:100%;height:216px}.note{min-height:20px;margin-top:5px}.events{max-height:302px;overflow:auto}.event{padding:14px 0;border-bottom:1px solid #edf1f3;overflow-wrap:anywhere}.event small{display:block}.empty{margin:30px 0;line-height:1.6;color:#657986}input{width:165px;cursor:text;font-size:13px}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}th,td{padding:13px 10px;border-bottom:1px solid #edf1f3;font-size:13px}th{font-size:11px;color:#617986;letter-spacing:.7px;text-transform:uppercase;background:#f6f9fa}td:first-child{font-weight:600}td:last-child{font:12px monospace}.scroll{overflow:auto;max-height:360px;margin-top:18px}footer{padding:20px 0 36px}.spacer{flex:1}.desc{margin-top:4px;overflow-wrap:anywhere}#feedback{color:#914600;margin-bottom:10px}.hidden{display:none}
 @media(max-width:850px){.tiles{grid-template-columns:1fr 1fr}.grid{grid-template-columns:1fr}nav>div,main{padding:0 14px}.pair,header{flex-wrap:wrap}nav small{display:none}.big{font-size:23px}section{padding:14px}.tiles{gap:9px}h1{font-size:25px}nav>div{gap:7px}nav button{padding:7px 9px}}
+#reason{padding:10px 14px;background:#ebf8f5;border-radius:9px;margin-top:14px;line-height:1.6;overflow-wrap:anywhere;font-size:13px;color:#126454}
+#reason.warning{background:#fff5e4;color:#88470a}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:9px;font-size:12px;margin-bottom:0}dd{margin:0;text-align:right;font-weight:600;overflow-wrap:anywhere}dt{color:#536d7a}
+.details h2{font-size:15px}.details small{display:block;margin-top:5px}
+@media(max-width:650px){.details{grid-template-columns:1fr}small{overflow-wrap:anywhere}}
 </style>
-<nav><div><svg viewBox="0 0 36 36" fill="none" stroke="#6de7c6" stroke-width="4" stroke-linecap="round"><path d="M5 26V20M13 26V12M21 26V6M29 26V16"/></svg><strong>CellScope</strong><small> / &nbsp; 0.5.0</small><div class="spacer"></div><small>Local session</small><button id="notify">Enable alerts</button></div></nav>
+<nav><div><svg viewBox="0 0 36 36" fill="none" stroke="#6de7c6" stroke-width="4" stroke-linecap="round"><path d="M5 26V20M13 26V12M21 26V6M29 26V16"/></svg><strong>CellScope</strong><small> / &nbsp; 0.6.0</small><div class="spacer"></div><small>Local session</small><button id="notify">Enable alerts</button></div></nav>
 <main>
 <header><div><h1>Network overview</h1><p class="muted" id="subtitle">Waiting for a reading…</p></div><span class="chip" id="state">Connecting</span></header>
 <div id="feedback" role="status"></div>
@@ -21,7 +26,13 @@ nav{background:#102e3b;color:white}nav>div,main{max-width:1180px;padding:0 28px;
 <div class="leg" id="deviceKey" style="display:none">Peak number of devices seen</div><canvas id="chart" aria-label="Download and upload history"></canvas><div id="hint" class="muted note"></div>
 </section><section><div class="pair"><h2>Activity</h2><button id="clear">Clear</button></div><div class="events" id="events" aria-live="polite"></div></section></div>
 <section><div class="pair"><div><h2>Devices</h2><div id="scope" class="muted desc"></div></div><input type="search" id="filter" placeholder="Filter devices" aria-label="Filter devices"></div>
-<div class="scroll"><table><thead><tr><th>Device</th><th>IPv4 address</th><th>Hardware address</th></tr></thead><tbody id="rows"></tbody></table></div><div class="empty hidden" id="empty">No devices to display.</div></section>
+<div id="reason" role="status"></div><div class="scroll"><table><thead><tr><th>Device</th><th>Source</th><th>IP address</th><th>First observed</th><th>Hardware address</th></tr></thead><tbody id="rows"></tbody></table></div><div class="empty hidden" id="empty">No devices to display.</div></section>
+<div class="tiles details" style="margin-top:16px">
+<section><h2>Connection</h2><small>Current session</small><dl id="network"></dl></section>
+<section><h2>Gateway latency</h2><small>Last 60 local probes</small><dl id="latency"></dl></section>
+<section><h2>Wi-Fi link</h2><small>OS readings</small><dl id="wireless"></dl></section>
+<section><h2>Cellular signal</h2><small id="radioNote"></small><dl id="cellular"></dl></section>
+</div>
 <footer>Local data only · Usage includes local traffic on monitored interfaces while CellScope is running. Times are local except the UTC yearly view. Keep this tab open for browser alerts.</footer>
 </main>
 <script>
@@ -52,22 +63,48 @@ function devices(){
  if(!data)return;
  const q=$('filter').value.toLowerCase();$('rows').replaceChildren();
  for(const d of data.devices){
- const cells=[d.name||'Unnamed device',d.ip,d.mac];if(!cells.join(' ').toLowerCase().includes(q))continue;
+ const cells=[d.name||'Unnamed device',d.origin,d.ip,new Date(data.first[d.mac]*1000).toLocaleTimeString(),d.mac];if(!cells.join(' ').toLowerCase().includes(q))continue;
  const row=$('rows').insertRow();for(const v of cells)row.insertCell().textContent=v;
  }
+ put('empty',data.devices.length?'No devices match your filter.':'No other devices observed. This computer and the gateway are excluded. Local entries can be stale or incomplete. Check the router client list for confirmation.');
  $('empty').classList.toggle('hidden',!!$('rows').children.length)
 }
 $('filter').oninput=devices;
 const fmt=x=>x==null?'—':x.toLocaleString('en-US',{maximumFractionDigits:x<1?3:2});
 function metric(id,n,u){put(id,fmt(n));if(n!=null){let e=document.createElement('span');e.className='unit';e.textContent=u;$(id).append(e)}}
+function details(d){
+ const info=d.discovery,w=d.wifi,known=info.reported!=null;
+ put('count',d.devices.length|| (known?0:'—'));
+ put('source',known?info.reported+' router · '+info.local+' local only':info.local?'Local observations only':'Client count unknown');
+ put('scope',known?'Router entries plus other locally observed addresses.':'Local observations only · The full device count is unknown.');
+ const mismatch=d.router&&d.gateway&&d.router!==d.gateway;
+ put('reason',(d.router?d.router+' · ':'')+info.status+(mismatch?' Configured router differs from gateway '+d.gateway+'. Check the address or try --zte auto.':'')+(!d.demo&&!info.cache?' Local neighbor tools unavailable.':''));
+ $('reason').classList.toggle('warning',!known);
+ put('wifi',w.ssid||(w.strength!=null?'Network name hidden by OS':'No Wi-Fi reading'));
+ const rows=(id,pairs)=>{
+   const list=$(id);list.replaceChildren();
+   for(const [name,value] of pairs){
+     let term=document.createElement('dt'),def=document.createElement('dd');
+     term.textContent=name;def.textContent=value==null||value===''?'—':value;list.append(term,def)
+   }
+ };
+ const pings=d.latency.filter(x=>x!=null),sorted=[...pings].sort((a,b)=>a-b);
+ const ms=n=>n==null?null:fmt(n)+' ms';
+ const diffs=d.latency.flatMap((v,i,a)=>v!=null&&a[i-1]!=null?[Math.abs(v-a[i-1])]:[]);
+ rows('network',[['Local IPv4',d.own],['Gateway',d.gateway],['Interfaces',d.demo?'en0':d.interfaces.join(', ')],['Session RX',fmt(d.session[0]/1e6)+' MB'],['Session TX',fmt(d.session[1]/1e6)+' MB']]);
+ rows('latency',[['Latest',ms(d.latency.at(-1))],['Median',ms(sorted[Math.ceil(sorted.length/2)-1])],['95th percentile',ms(sorted[Math.ceil(sorted.length*.95)-1])],['Mean RTT change',diffs.length?ms(diffs.reduce((a,b)=>a+b)/diffs.length):null],['Replies',d.latency.length?pings.length+' / '+d.latency.length:null]]);
+ rows('wireless',[['Access point',w.ap],['Channel',w.channel],['Noise',w.noise==null?null:w.noise+' dBm'],['Signal / noise',w.noise!=null&&w.strength!=null?(w.strength-w.noise)+' dB':null],['Transmit rate',w.rate?w.rate+' Mbps':null],['PHY',w.phy]]);
+ const a=d.radio||[];
+ rows('cellular',[['Network',a[0]],['Band',a[1]],...['RSRP','RSRQ','SNR'].map((k,i)=>[k,[a[i+2]||'—',a[i+5]||'—'].join(' / ')])]);
+ put('radioNote',d.radio?'LTE / 5G · Router readings':d.router?'No radio metrics returned':'Requires a compatible router');
+}
 function render(){
  const d=data;
  put('state',d.demo?'Demo · simulated':'Monitoring');$('state').className='chip'+(d.demo?' warn':'');
  put('subtitle',(d.demo?'Simulated network':'This computer')+'  ·  Updated '+new Date(d.time*1000).toLocaleTimeString());
  if(!d.saved)put('feedback','Could not save usage history. Check write access to your home folder.');
  metric('down',d.speed?.[0],'Mbps');metric('up',d.speed?.[1],'Mbps');metric('signal',d.wifi.strength,d.wifi.unit);
- put('wifi',d.wifi.ssid||'SSID unavailable');put('count',d.source.includes('data unavailable')?'—':d.devices.length);
- put('source',d.source);put('scope',d.source.includes('cache')?'Recently observed neighbors. Entries can be stale or incomplete.':d.source+' · Last reported list');
+ details(d);
  if(latest!=null&&enabled){let fresh=d.alerts.filter(a=>a[0]>latest);if(fresh.length)try{new Notification(d.demo?'CellScope demo':'CellScope',{body:fresh[0][2]+(fresh.length>1?' (+'+(fresh.length-1)+' more)':'')})}catch{enabled=false;toggle();put('feedback','System notification unavailable.')}}
  latest=d.alerts[0]?.[0]||0;events();devices();draw()
 }
@@ -92,7 +129,7 @@ function draw(){
  $('legend').style.display=clients?'none':'flex';
  $('deviceKey').style.display=clients?'flex':'none';
  canvas.setAttribute('aria-label',clients?'Devices seen':'Download and upload history');
- if(clients)for(const p of points){p[1]=p[3];p[2]=0}
+ if(clients)for(const p of points){p[1]=p[3]??0;p[2]=0;if(p[3]==null)p[4]=false}
  const w=canvas.clientWidth,h=216,r=Math.min(devicePixelRatio,2);canvas.width=w*r;canvas.height=h*r;
  const c=canvas.getContext('2d');c.scale(r,r);c.font='11px system-ui';c.fillStyle='#607681';
  const top=16,bottom=186,width=w-58,step=width/Math.max(1,points.length),peak=clients?4*Math.ceil(Math.max(1,...points.map(p=>p[3]))/4):Math.max(.01,...points.flatMap(p=>[p[1],p[2]]))*1.12;
@@ -102,9 +139,9 @@ function draw(){
  for(let k of clients?[1]:[1,2]){
  const col=k===1?'#008f7d':'#526ee6';c.strokeStyle=col;c.fillStyle=col;c.lineWidth=2.3;
  if(mode){points.forEach((p,i)=>{if(p[4])c.fillRect(X(i)+(k===1?-.37:.03)*step,Y(p[k]),step*.34,Math.max(1,bottom-Y(p[k])))})}
- else{c.beginPath();points.forEach((p,i)=>c.lineTo(X(i),Y(p[k])));c.stroke();if(points.length){c.beginPath();c.arc(X(points.length-1),Y(points.at(-1)[k]),3.5,0,Math.PI*2);c.fill()}}
+ else{c.beginPath();points.forEach((p,i)=>{if(p[4]){if(!points[i-1]?.[4])c.moveTo(X(i),Y(p[k]));else c.lineTo(X(i),Y(p[k]))}});c.stroke();if(points.at(-1)?.[4]){c.beginPath();c.arc(X(points.length-1),Y(points.at(-1)[k]),3.5,0,Math.PI*2);c.fill()}}
  }
- if(!points.some(p=>p[4])){put('hint','Waiting for traffic counters…');return}
+ if(!points.some(p=>p[4])){put('hint','No readings available yet');return}
  const p=points[hover];if(p){c.fillStyle='#19303b33';c.fillRect(X(hover),top,1,170)}
  if(clients){put('hint',p?p[0]+' · '+(p[4]?p[3]+' devices':'No readings'):'Hover to inspect device counts');return}
  put('hint',p?p[0]+' · '+(p[4]?'↓ '+fmt(p[1])+'   ↑ '+fmt(p[2])+' '+unit+(mode?' · Peak devices '+p[3]:''):'No readings'):mode?'Recorded usage · Hover for data and peak device count':'Last 60 readings · Hover for exact rates')

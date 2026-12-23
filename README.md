@@ -13,13 +13,17 @@ Extract the [latest release](https://github.com/atayiilmaz/CellScope/releases/la
 ```sh
 ./cellscope --dashboard --demo
 ./cellscope --dashboard
+./cellscope --dashboard --zte auto
 ./cellscope --dashboard --zte 192.168.1.1
 ./cellscope --dashboard --huawei 192.168.8.1
 ```
 
 The Rust process opens your browser at a random loopback port. Set `CELLSCOPE_NO_OPEN=1` to open the printed URL manually. Stop with Ctrl+C. Demo mode simulates a new tablet, a switch between access points and weak signal recovery without reading or saving real usage.
 
-- **Devices** shows IPv4 neighbors seen by this computer. Cached entries may be missing or stale and can include the gateway. Optional ZTE and Huawei HiLink modes request a read-only client list over local HTTP. Use your own router address on a trusted network. Firmware may omit wired clients or require authentication. CellScope falls back to local observations when the list is inaccessible. MC8520B support is unverified.
+- **Devices** combines the router list with passive IPv4 and IPv6 neighbor observations, deduplicated by MAC. The local IPv4 address and gateway are excluded where identifiable. **Router** means the router reported the entry. **Neighbor** means the OS saw it and it may be stale. First observed refers to the current uninterrupted observation. A dash means there is no usable count. History records the number of entries seen, which can be zero even on a busy network.
+- **Router diagnostics** show the configured address and the HTTP or parsing error when available. On a trusted home network, use `--zte auto` or `--huawei auto` to follow the detected private IPv4 gateway. Stop before switching networks. A VPN or mesh may change that gateway. You can supply the actual router IP instead. CellScope uses read-only HTTP without credentials. Firmware may omit wired clients, return a login page or require HTTPS. Check the list in the router admin panel if access is denied. Client isolation and an empty neighbor cache can hide other devices. ZTE MC8520B support is experimental.
+- **Connection and latency** show local IPv4, interface names, session traffic and up to 60 ICMP echo results from the private gateway. Missing replies may reflect ICMP filtering. The dashboard does not ping public targets. Use `--quick` to compare public targets.
+- **Radio details** include channel, noise, signal-to-noise ratio and link speed where exposed by the OS. Supported modem modes also request network type, band and LTE/5G measurements. Missing values are shown as dashes. Cell IDs are omitted.
 - **Activity** uses the initial list as a baseline. A newly seen MAC address can be a returning device with a randomized address. Choose **Enable alerts** and allow notifications in your browser. Keep the tab open. A new port may require permission again.
 - **Wi-Fi** monitors the computer's current SSID, access point and signal where available. Weak signal alerts start at –75 dBm or 35%. Ethernet alone cannot report the router's radio status. OS permissions, localized system tools and missing utilities such as nmcli can limit readings.
 - **Charts** switch between traffic and observed device counts. Live shows recent samples. Today and Month use local hours and days. Year uses UTC months. Counts are peaks per interval. Traffic covers this computer's monitored interfaces while the dashboard runs, including LAN transfers. It cannot determine household usage or individual client consumption.
