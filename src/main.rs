@@ -1,4 +1,5 @@
 mod modem;
+mod ui;
 use modem::{Driver, KEYS};
 use std::{
     fs::File,
@@ -109,32 +110,6 @@ fn gateway() -> Option<Ipv4Addr> {
 fn oip(s: &str) -> Option<Ipv4Addr> {
     s.trim().parse::<Ipv4Addr>().ok().filter(|i| i.is_private())
 }
-fn stats(data: &[Ping]) -> String {
-    let mut a: Vec<_> = data.iter().flatten().copied().collect();
-    if a.is_empty() {
-        return "no replies".into();
-    }
-    a.sort_unstable();
-    let p = |q: usize| a[(a.len() * q).div_ceil(100) - 1];
-    let dif: Vec<_> = data
-        .windows(2)
-        .filter_map(|w| Some(w[0]?.abs_diff(w[1]?)))
-        .collect();
-    let j = if dif.is_empty() {
-        "-".into()
-    } else {
-        format!("{:.1}", dif.iter().sum::<u32>() as f64 / dif.len() as f64)
-    };
-    format!(
-        "median {} | p95 {} | max {} | mean RTT change {} ms | unanswered {}/{}",
-        p(50),
-        p(95),
-        a.last().unwrap(),
-        j,
-        data.len() - a.len(),
-        data.len()
-    )
-}
 fn input(prompt: &str) -> String {
     print!("{prompt} ");
     let _ = io::stdout().flush();
@@ -170,12 +145,12 @@ fn run() -> io::Result<()> {
     match mode {
         "--help" | "-h" => {
             println!(
-                "Usage: cellscope [--quick | --demo | --version | --help]\nNo options    Interactive setup with optional cellular signal readings\n--quick       30 live samples on the current network, saved to CSV\n--demo        Offline simulation with no network access or file output"
+                "Usage: cellscope [--quick | --live | --demo | --version | --help]\nNo options    Interactive setup with optional cellular signal readings\n--quick       30 live samples on the current network, saved to CSV\n--live        60 samples in a compact terminal dashboard\n--demo        Offline simulation with no network access or file output"
             );
             return Ok(());
         }
         "--version" | "-V" => return Ok(()),
-        "--quick" | "--demo" | "" => {}
+        "--quick" | "--live" | "--demo" | "" => {}
         _ => return Err(io::Error::other("Unknown option. See --help.")),
     }
     let demo = mode == "--demo";
@@ -195,7 +170,10 @@ fn run() -> io::Result<()> {
             )
         }
     }
-    let n = if demo {
+    let live = mode == "--live" && ui::live_terminal();
+    let n = if mode == "--live" {
+        60
+    } else if demo {
         12
     } else if interactive {
         let raw = input("Number of samples [300, about one per second]:");
@@ -253,6 +231,9 @@ fn run() -> io::Result<()> {
         KEYS.join(",")
     )?;
     println!("Round-trip time in ms | - = no reply or skipped");
+    if !live {
+        ui::table_header()
+    }
     let hosts = [
         ip,
         Some(Ipv4Addr::new(1, 1, 1, 1)),
@@ -308,12 +289,14 @@ fn run() -> io::Result<()> {
         for (v, x) in data.iter_mut().zip(r) {
             v.push(x)
         }
-        let [a, b, c] = ms.map(|v| if v.is_empty() { "-".into() } else { v });
-        println!(
-            "{:4}/{n}   Router {a:>4}    1.1.1.1 {b:>4}    8.8.8.8 {c:>4}  {}",
-            i + 1,
-            if change { "CELL ID CHANGED" } else { "" }
-        );
+        if live {
+            ui::dashboard(&data, ip.is_some(), n)?
+        } else {
+            if i > 0 && i % 25 == 0 && n > 35 {
+                ui::table_header()
+            }
+            ui::row(i + 1, n, r, change);
+        }
         if sample {
             for (k, v) in KEYS.iter().zip(fields) {
                 if !v.is_empty() {
@@ -326,18 +309,7 @@ fn run() -> io::Result<()> {
             thread::sleep(D::from_secs(1).saturating_sub(t.elapsed()))
         }
     }
-    for (h, v) in hosts.iter().zip(data.iter()) {
-        if let Some(addr) = h {
-            println!("{addr}  {}", stats(v))
-        } else if demo {
-            println!("Router  {}", stats(v))
-        }
-    }
-    if demo {
-        println!(
-            "Simulated example: the router stayed stable while both public targets spiked. Check the upstream connection in a live test."
-        );
-    }
+    ui::report(&data, ip.is_some() || demo, demo);
     if driver.is_none() {
         return Ok(());
     }
@@ -417,13 +389,5 @@ mod tests {
     fn private() {
         assert!(oip("192.168.1.1").is_some());
         assert!(oip("8.8.8.8").is_none())
-    }
-    #[test]
-    fn metrics() {
-        assert!(
-            stats(&[Some(1), Some(5), None, Some(100)])
-                .contains("median 5 | p95 100 | max 100 | mean RTT change 4.0")
-        );
-        assert_eq!(stats(&[None]), "no replies")
     }
 }

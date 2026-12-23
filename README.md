@@ -24,10 +24,12 @@ Open a terminal in the extracted folder. On Windows, replace `./cellscope` with 
 ```sh
 ./cellscope --demo
 ./cellscope --quick
+./cellscope --live
 ```
 
 - **Offline demo** shows 12 simulated samples with a latency spike and a missing reply. It makes no network requests and writes no files.
 - **Quick check** takes 30 live samples on the current network and writes a CSV. It skips the router if no private IPv4 gateway is detected. It never queries the router's signal API.
+- **Live dashboard** shows 60 samples in place, with current RTT and a 24-sample history per target. Use a terminal at least 72 columns wide. Windows Terminal, macOS Terminal and ANSI terminals on Linux support this view. Redirected output and basic consoles use a scrolling table. Set `NO_COLOR=1` to disable color.
 - **Interactive mode** starts with `./cellscope` and offers the following prompts. Use `--help` for a short summary or `--version` to check the build.
 
 1. **Router address** — Press Enter to accept the suggested gateway. A VPN, mesh network or second router can change the default gateway. Enter the router's private IPv4 address if needed, or type `-` to skip the local target.
@@ -48,6 +50,16 @@ CellScope attempts a read-only HTTP request every five samples when a modem driv
 CellScope leaves router settings and routing unchanged. It does not lock bands or cells or set up a VPN.
 
 ## Reading the results
+
+Each completed test prints a network report. The CSV format is unchanged. Live charts update only when a new sample arrives. Higher blocks mean longer round trips. A cross marks a missing reply. Peak and missed values on the live screen cover the last 24 samples, while the report covers the full run.
+
+### Diagnostic rules
+
+The report describes the two public ICMP targets. It reports missing or limited data before drawing conclusions. With at least 10 samples and 5 replies per target, missed replies, a spike of 30 ms or more above the target median, or a mean RTT change of at least 10 ms trigger a **VARIABLE** result. Otherwise, two medians of 100 ms or more trigger **HIGH LATENCY**. Other complete runs are labeled **STABLE**.
+
+If both targets spike in the same sample, CellScope checks whether router RTT rose at least 10 ms above its own median. Samples without a router reply are excluded from this comparison. A router p95 of 10 ms or more can prompt a local comparison. These thresholds are troubleshooting heuristics, not proof of a particular cause.
+
+### Columns
 
 - **Latency** — Samples start roughly once a second. `unix_s` is the Unix timestamp at the start of the sample. The `modem_ms` column stores the local gateway latency for all router types. An empty latency field means the target was skipped or no valid reply arrived. A zero can represent a sub-millisecond response. Timeouts are 850 ms on Windows and about one second on macOS and Linux.
 - **Summary** — The median describes a typical reply. The 95th percentile (p95) is the time at or below which 95% of successful replies arrived. The consecutive difference is the mean absolute difference between adjacent successful round trips.
