@@ -1,6 +1,7 @@
-mod dashboard;
-mod discovery;
+#![cfg_attr(all(windows, feature = "windowed"), windows_subsystem = "windows")]
+mod desktop;
 mod modem;
+mod monitor;
 mod network;
 mod ui;
 use modem::{Driver, KEYS};
@@ -107,7 +108,8 @@ fn gateway() -> Option<Ipv4Addr> {
 }
 #[cfg(windows)]
 fn gateway() -> Option<Ipv4Addr> {
-    let o=Command::new("powershell.exe").args(["-NoProfile","-NonInteractive","-Command","(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-Object {$_.RouteMetric + $_.InterfaceMetric} | Select-Object -First 1).NextHop"]).output().ok()?;
+    use std::os::windows::process::CommandExt;
+    let o=Command::new("powershell.exe").creation_flags(0x08000000).args(["-NoProfile","-NonInteractive","-Command","(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-Object {$_.RouteMetric + $_.InterfaceMetric} | Select-Object -First 1).NextHop"]).output().ok()?;
     oip(&String::from_utf8_lossy(&o.stdout))
 }
 fn oip(s: &str) -> Option<Ipv4Addr> {
@@ -140,27 +142,30 @@ fn demo_row(i: usize) -> [Ping; 3] {
 fn run() -> io::Result<()> {
     println!("CellScope {VERSION} | Network diagnostics");
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if args.first().is_some_and(|s| s == "--dashboard") {
-        return dashboard::run(&args[1..]);
+    if args.is_empty() || args == ["--dashboard"] || args == ["--desktop"] {
+        return desktop::launch(false);
+    }
+    if args == ["--desktop", "--demo"] || args == ["--dashboard", "--demo"] {
+        return desktop::launch(true);
     }
     let mode = match args.as_slice() {
-        [] => "",
+        [] => unreachable!(),
         [flag] => flag.as_str(),
         _ => return Err(io::Error::other("Use one option at a time. See --help.")),
     };
     match mode {
         "--help" | "-h" => {
             println!(
-                "Usage: cellscope [--quick | --live | --demo | --version | --help]\n--dashboard   Local UI [--demo | --no-browse | --zte IP_OR_AUTO | --huawei IP_OR_AUTO]\nNo options    Interactive setup with optional cellular signal readings\n--quick       30 live samples on the current network, saved to CSV\n--live        60 samples in a compact terminal dashboard\n--demo        Offline simulation with no network access or file output"
+                "Usage: cellscope [--quick | --live | --demo | --version | --help]\n--desktop     Native desktop app (default). Add --demo for offline preview.\n--cli         Interactive setup with optional cellular signal readings\n--quick       30 live samples on the current network, saved to CSV\n--live        60 samples in a compact terminal dashboard\n--demo        Offline simulation with no network access or file output"
             );
             return Ok(());
         }
         "--version" | "-V" => return Ok(()),
-        "--quick" | "--live" | "--demo" | "" => {}
+        "--quick" | "--live" | "--demo" | "--cli" => {}
         _ => return Err(io::Error::other("Unknown option. See --help.")),
     }
     let demo = mode == "--demo";
-    let interactive = mode.is_empty();
+    let interactive = mode == "--cli";
     let mut ip = if demo { None } else { gateway() };
     if interactive {
         let guess = ip
@@ -332,7 +337,7 @@ fn main() {
         eprintln!("Error: {e}")
     }
     #[cfg(windows)]
-    if std::env::args().len() == 1 {
+    if std::env::args().nth(1).as_deref() == Some("--cli") {
         input("Press Enter to close");
     }
     if result.is_err() {

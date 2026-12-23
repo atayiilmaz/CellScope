@@ -95,16 +95,16 @@ pub fn dashboard(data: &History, router: bool, n: usize) -> io::Result<()> {
 }
 
 #[derive(Debug, Default)]
-struct Metrics {
-    median: Ping,
-    p95: Ping,
-    peak: Ping,
-    change: Option<f64>,
-    missed: usize,
-    spikes: usize,
+pub(crate) struct Metrics {
+    pub median: Ping,
+    pub p95: Ping,
+    pub peak: Ping,
+    pub change: Option<f64>,
+    pub missed: usize,
+    pub spikes: usize,
 }
 impl Metrics {
-    fn from(v: &[Ping]) -> Self {
+    pub fn from(v: &[Ping]) -> Self {
         let mut a: Vec<_> = v.iter().flatten().copied().collect();
         let missed = v.len() - a.len();
         if a.is_empty() {
@@ -133,7 +133,7 @@ impl Metrics {
     }
 }
 
-fn assessment(m: &[Metrics; 3], n: usize) -> (&'static str, &'static str) {
+pub(crate) fn assessment(m: &[Metrics; 3], n: usize) -> (&'static str, &'static str) {
     let public = &m[1..];
     if public.iter().all(|v| v.median.is_none()) {
         return (

@@ -2,50 +2,32 @@
 
 [Download the latest release](https://github.com/atayiilmaz/CellScope/releases/latest) · [MIT license](LICENSE) · Developed by [Ata Berk Yılmaz](https://github.com/atayiilmaz)
 
-CellScope is a Rust command-line tool for troubleshooting latency on Wi-Fi, Ethernet and mobile hotspots. It compares your local gateway with two public IPv4 targets. No SIM card or cellular modem is required. On compatible devices, it also records when a serving cell ID changes so you can compare those events with latency spikes.
+CellScope is a native Rust desktop app for measuring latency, Wi-Fi quality and traffic on your computer. It runs without a browser, web server or modem login. Device discovery is disabled in this release.
 
-## Local network dashboard
+![CellScope desktop in offline demo mode](docs/desktop.webp)
 
-![CellScope demo showing traffic, device list and Wi-Fi activity](docs/dashboard.webp)
+## Install
 
-Extract the [latest release](https://github.com/atayiilmaz/CellScope/releases/latest) and run one of these commands in its folder. On Windows use `.\cellscope.exe` in PowerShell.
-
-```sh
-./cellscope --dashboard --demo
-./cellscope --dashboard
-./cellscope --dashboard --no-browse
-```
-
-The Rust process opens your browser at a random loopback port. Set `CELLSCOPE_NO_OPEN=1` to open the printed URL manually. Stop with Ctrl+C. Demo mode simulates a new tablet, a switch between access points and weak signal recovery without reading or saving real usage.
-
-- **Local discovery** works without a modem account or router API. On your own trusted network, run `--dashboard`. CellScope checks IPv4 and IPv6 neighbor tables about every 10 seconds. On private IPv4 networks it also browses common Bonjour services and SSDP root devices via local multicast about every 30 seconds. Use `--dashboard --no-browse` to disable multicast. The gateway latency check still runs.
-- **Devices** excludes the gateway and this computer where identifiable. Entries use MAC addresses when available and fall back to IP addresses when necessary. Addresses can change or be reused. The service label is a hint, not proof of identity. The dashboard does not fetch advertised URLs.
-- **Replied** indicates a service response in the last 90 seconds. **Cached** entries may be stale. **Earlier** entries remain in the tab for up to 15 minutes after disappearing. Sleeping devices, network isolation, OS restrictions and multicast filters can hide clients. Counts and notifications reflect observations, not guaranteed connections or disconnections.
-- **Name** and **Mark known** are tab-only labels, cleared on reload or a detected network change. They do not control access. Known labels require a MAC address. Use the device view menu to filter recent responses or unmarked devices.
-- **Router diagnostics** show the configured address and the HTTP or parsing error when available. On a trusted home network, use `--zte auto` or `--huawei auto` to follow the detected private IPv4 gateway. Stop before switching networks. A VPN or mesh may change that gateway. You can supply the actual router IP instead. CellScope uses read-only HTTP without credentials. Firmware may omit wired clients, return a login page or require HTTPS. Check the list in the router admin panel if access is denied. Client isolation and an empty neighbor cache can hide other devices. ZTE MC8520B support is experimental.
-- **Connection and latency** show local IPv4, interface names, session traffic and up to 60 ICMP echo results from the private gateway. Missing replies may reflect ICMP filtering. The dashboard does not ping public targets. Use `--quick` to compare public targets.
-- **Radio details** include channel, noise, signal-to-noise ratio and link speed where exposed by the OS. Supported modem modes also request network type, band and LTE/5G measurements. Missing values are shown as dashes. Cell IDs are omitted.
-- **Activity** uses the initial list as a baseline. A newly seen MAC address can be a returning device with a randomized address. Choose **Enable alerts** and allow notifications in your browser. Keep the tab open. A new port may require permission again.
-- **Wi-Fi** monitors the computer's current SSID, access point and signal where available. Weak signal alerts start at –75 dBm or 35%. Ethernet alone cannot report the router's radio status. OS permissions, localized system tools and missing utilities such as nmcli can limit readings.
-- **Charts** switch between traffic and observed device counts. Live shows recent samples. Today and Month use local hours and days. Year uses UTC months. Counts are peaks per interval. Traffic covers this computer's monitored interfaces while the dashboard runs, including LAN transfers. It cannot determine household usage or individual client consumption.
-- **Storage** keeps up to 400 days of 15-minute totals and peak counts in `~/.cellscope/usage.json`. Recent changes may take 30 seconds to save. Stop the dashboard and delete this file to reset history. Use one instance at a time. Addresses, device names and alerts stay in memory. Browser notifications may appear on the lock screen.
-
-## Quick start
-
-Download the ZIP for your platform from [Releases](https://github.com/atayiilmaz/CellScope/releases), then extract it to a writable folder. Starting with v0.3.0, the CLI is in English. The binaries are unsigned. You can also build from source.
-
-| Platform | Package | Run |
+| Platform | Package | Launch |
 | --- | --- | --- |
-| Windows x64 | `cellscope-windows-x64.zip` | Open `cellscope.exe` |
-| Linux x64 | `cellscope-linux-x64.zip` | Run `./cellscope` in a terminal |
-| macOS Apple silicon | `cellscope-macos-arm64.zip` | Run `./cellscope` in Terminal |
-| macOS Intel | `cellscope-macos-x64.zip` | Run `./cellscope` in Terminal |
+| macOS 12+ (Apple silicon and Intel) | `cellscope-macos-universal.dmg` | Open the image, drag CellScope into Applications, then open CellScope. |
+| Windows x64 | `cellscope-windows-x64.zip` | Extract and open `CellScope.exe`. Use `cellscope-cli.exe` for terminal commands. |
+| Linux x64 | `cellscope-linux-x64.zip` | Extract and run `./CellScope`. Use `chmod +x CellScope` if needed. |
 
-On macOS and Linux, run `chmod +x cellscope` if the executable bit is missing. Linux needs a working `ping` command and uses `ip` for gateway detection. On Debian and Ubuntu, the packages are `iputils-ping` and `iproute2`. Windows uses PowerShell for gateway detection.
+The Mac app has an ad-hoc signature and is not notarized by Apple. Windows binaries are unsigned. OS security prompts may appear. Check the published SHA-256 hashes. You can also build from source. Linux requires a graphical desktop, OpenGL, `ip` and `ping`. On Debian or Ubuntu the network utilities are in `iproute2` and `iputils-ping`. Some Wi-Fi fields require NetworkManager or OS permissions.
 
-### Try it without a cellular modem
+## Desktop guide
 
-Open a terminal in the extracted folder. On Windows, replace `./cellscope` with `.\cellscope.exe` in PowerShell.
+- **Overview** displays the current transfer rates, gateway latency, signal and connection details.
+- **Measurements** graphs the last 120 samples of gateway latency, traffic and Wi-Fi strength. Gaps indicate missing readings. On the −dBm magnitude chart smaller numbers mean stronger signals.
+- **Diagnostics** runs 30 rounds of ICMP probes to the gateway, 1.1.1.1 and 8.8.8.8 on demand. Choose Export CSV after a test to save results in `~/.cellscope`. A missed reply alone cannot establish in-game packet loss.
+- **Usage** shows the current and previous UTC time buckets for 24 hours, 7 days or 30 days. Local interface counters include LAN traffic and only cover this computer while the app runs. Older CellScope usage files remain readable. Up to 400 days of totals are stored in `~/.cellscope/usage.json`. Run one instance at a time.
+- **Events** shows recent gateway changes, delays, missing replies and Wi-Fi transitions in UTC. The session log stays in memory.
+- **Settings** adjusts the sampling interval for the current session. Diagnostics temporarily increases sampling frequency.
+
+## Terminal commands
+
+Start without arguments for the desktop app. The old `--dashboard` flag also opens the native window. The browser interface and discovery options have been removed. Use `--desktop --demo` for an offline desktop preview. On macOS use `/Applications/CellScope.app/Contents/MacOS/CellScope` as the executable. On Linux use `./CellScope` and on Windows use `.\cellscope-cli.exe`.
 
 ```sh
 ./cellscope --demo
@@ -56,7 +38,7 @@ Open a terminal in the extracted folder. On Windows, replace `./cellscope` with 
 - **Offline demo** shows 12 simulated samples with a latency spike and a missing reply. It makes no network requests and writes no files.
 - **Quick check** takes 30 live samples on the current network and writes a CSV. It skips the router if no private IPv4 gateway is detected. It never queries the router's signal API.
 - **Live dashboard** shows 60 samples in place, with current RTT and a 24-sample history per target. Use a terminal at least 72 columns wide. Windows Terminal, macOS Terminal and ANSI terminals on Linux support this view. Redirected output and basic consoles use a scrolling table. Set `NO_COLOR=1` to disable color.
-- **Interactive mode** starts with `./cellscope` and offers the following prompts. Use `--help` for a short summary or `--version` to check the build.
+- **Interactive mode** starts with `./cellscope --cli` and offers the following prompts. Use `--help` for a short summary or `--version` to check the build.
 
 1. **Router address** — Press Enter to accept the suggested gateway. A VPN, mesh network or second router can change the default gateway. Enter the router's private IPv4 address if needed, or type `-` to skip the local target.
 2. **Sample count** — Try 300 samples at idle and 600 while gaming. If you move the router, wait for the connection to settle before repeating the test.
@@ -99,7 +81,7 @@ CLI ping measurements are stored in local CSV files. The demo never contacts the
 
 ## Build from source
 
-Install Rust 1.88 or later and the build tools for your platform.
+Install Rust 1.90 or later and the build tools for your platform.
 
 ```sh
 git clone https://github.com/atayiilmaz/CellScope.git

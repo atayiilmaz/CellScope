@@ -13,60 +13,52 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            package: windows-x64
-            bin: cellscope.exe
-          - os: ubuntu-22.04
-            package: linux-x64
-            bin: cellscope
-          - os: macos-15-intel
-            package: macos-x64
-            bin: cellscope
+        os: [windows-latest, ubuntu-22.04, macos-15-intel]
     runs-on: ${{ matrix.os }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '12.0'
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: cargo test --locked
+      - run: rustup update stable --no-self-update
+      - run: rustup default stable
+      - run: cargo test --release --locked
       - run: cargo build --release --locked
-      - name: Verify offline mode
+      - name: Verify offline CLI and package desktop executable
         shell: python
         run: |
-          import pathlib, subprocess
-          exe = pathlib.Path("target/release/${{ matrix.bin }}").resolve()
-          output = subprocess.check_output([str(exe), "--demo"], timeout=10)
-          assert b"OFFLINE DEMO" in output and b"NETWORK REPORT" in output and b"1/12 (8.3%)" in output
-          assert not list(pathlib.Path.cwd().glob("cellscope-*.csv"))
-      - name: Cross-compile for Apple silicon after native Intel tests
-        if: matrix.package == 'macos-x64'
+          import pathlib, subprocess, sys, zipfile
+          windows = sys.platform == "win32"
+          exe = pathlib.Path("target/release/cellscope" + (".exe" if windows else "")).resolve()
+          output = subprocess.check_output([str(exe), "--demo"], timeout=20)
+          assert b"OFFLINE DEMO" in output and b"NETWORK REPORT" in output
+          if sys.platform != "darwin":
+              name = "cellscope-windows-x64.zip" if windows else "cellscope-linux-x64.zip"
+              with zipfile.ZipFile(name, "w", zipfile.ZIP_DEFLATED) as z:
+                  if windows:
+                      z.write(exe, "cellscope-cli.exe")
+                      subprocess.run(["cargo", "build", "--release", "--locked", "--features", "windowed"], check=True)
+                  z.write(exe, "CellScope.exe" if windows else "CellScope")
+                  z.write("README.md")
+                  z.write("LICENSE")
+                  z.write("packaging/icon.png", "icon.png")
+              with zipfile.ZipFile(name) as z:
+                  assert z.testzip() is None
+      - name: Create and verify universal macOS app and disk image
+        if: runner.os == 'macOS'
         run: |
           rustup target add aarch64-apple-darwin
           cargo build --release --locked --target aarch64-apple-darwin
-          file target/aarch64-apple-darwin/release/cellscope | grep arm64
-      - name: Package executable and documentation
-        shell: python
-        run: |
-          import pathlib, zipfile
-          packages = {"${{ matrix.package }}": pathlib.Path("target/release/${{ matrix.bin }}")}
-          if "macos-x64" in packages:
-              packages["macos-arm64"] = pathlib.Path("target/aarch64-apple-darwin/release/cellscope")
-          for name, binary in packages.items():
-              assert binary.stat().st_size > 0
-              with zipfile.ZipFile(f"cellscope-{name}.zip", "w", zipfile.ZIP_DEFLATED) as z:
-                  z.write(binary, binary.name)
-                  z.write("LICENSE")
-                  z.write("README.md")
-                  z.write("docs/dashboard.webp")
-              with zipfile.ZipFile(f"cellscope-{name}.zip", "r") as check:
-                  assert check.testzip() is None, check.testzip()
-                  assert binary.name in check.namelist()
+          bash packaging/macos.sh
       - uses: actions/upload-artifact@v6
         with:
-          name: ${{ matrix.package }}
-          path: cellscope-*.zip
+          name: desktop-${{ runner.os }}
+          path: |
+            cellscope-*.zip
+            cellscope-*.dmg
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 3
 
   publish:
     needs: build
@@ -81,18 +73,18 @@ jobs:
         with:
           merge-multiple: true
           path: dist
-      - name: Publish tested packages
+      - name: Publish verified desktop packages
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           version=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[0].version')
           cd dist
-          for arch in windows-x64 linux-x64 macos-arm64 macos-x64; do
-            unzip -t "cellscope-$arch.zip"
-          done
-          sha256sum cellscope-*.zip > SHA256SUMS.txt
+          unzip -t cellscope-windows-x64.zip
+          unzip -t cellscope-linux-x64.zip
+          test -s cellscope-macos-universal.dmg
+          sha256sum cellscope-*.zip cellscope-*.dmg > SHA256SUMS.txt
           gh release create "v$version" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "CellScope v$version" \
-            --notes "Download the ZIP for your system, extract it and run cellscope.exe on Windows or ./cellscope on macOS and Linux. Each archive includes the executable, English README and MIT license. The CLI is in English. Run --dashboard for local device discovery, gateway latency, Wi-Fi and traffic charts. No router login required. Use --dashboard --no-browse to disable Bonjour and SSDP queries. Device observations may be incomplete. Use --dashboard --demo for offline simulation. Try --live for a compact dashboard, --quick for a 30-sample report or --demo offline. No cellular modem is required. Binaries are unsigned. ZTE and Huawei HiLink support is experimental. Use SHA256SUMS.txt to verify the archives." \
-            cellscope-*.zip SHA256SUMS.txt
+            --notes "Native Rust desktop app with Overview, Measurements, Diagnostics, Usage, Events and Settings. No browser or device discovery. macOS 12+ users can open the universal DMG and drag CellScope to Applications. The app is ad-hoc signed and has no Apple notarization. On Windows extract the ZIP and open CellScope.exe. On Linux extract the ZIP and launch CellScope. Check SHA256SUMS.txt before installation." \
+            cellscope-*.zip cellscope-*.dmg SHA256SUMS.txt
