@@ -58,7 +58,9 @@ jobs:
                   z.write("LICENSE")
                   z.write("README.md")
                   z.write("docs/dashboard.webp")
-                  assert z.testzip() is None
+              with zipfile.ZipFile(f"cellscope-{name}.zip", "r") as check:
+                  assert check.testzip() is None, check.testzip()
+                  assert binary.name in check.namelist()
       - uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.package }}
