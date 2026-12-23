@@ -6,6 +6,8 @@ CellScope is a Rust command-line tool for troubleshooting latency on Wi-Fi, Ethe
 
 ## Local network dashboard
 
+![CellScope demo showing traffic, device list and Wi-Fi activity](docs/dashboard.webp)
+
 Extract the [latest release](https://github.com/atayiilmaz/CellScope/releases/latest) and run one of these commands in its folder. On Windows use `.\cellscope.exe` in PowerShell.
 
 ```sh
