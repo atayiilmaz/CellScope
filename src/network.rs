@@ -22,6 +22,15 @@ pub struct Wifi {
 }
 pub type Counters = BTreeMap<String, [u64; 2]>;
 
+impl Device {
+    pub fn key(&self) -> &str {
+        if self.mac.is_empty() {
+            &self.ip
+        } else {
+            &self.mac
+        }
+    }
+}
 fn cmd(name: &str, args: &[&str]) -> Option<String> {
     let mut c = Command::new(name);
     #[cfg(windows)]
@@ -45,7 +54,7 @@ fn mac(s: &str) -> Option<String> {
             }
         })
         .collect::<Option<Vec<_>>>()?;
-    if v.len() != 6 || v[0] & 1 != 0 || v.iter().all(|x| *x == 0) {
+    if v == [2, 0, 0, 0, 0, 0] || v.len() != 6 || v[0] & 1 != 0 || v.iter().all(|x| *x == 0) {
         return None;
     }
     Some(
@@ -82,6 +91,18 @@ fn neighbors(s: &str) -> Vec<Device> {
             let ip = words
                 .iter()
                 .find(|w| w.trim_matches(['(', ')']).parse::<Ipv4Addr>().is_ok())?;
+            if words
+                .iter()
+                .any(|w| matches!(*w, "02:00:00:00:00:00" | "2:0:0:0:0:0"))
+            {
+                let ip = crate::oip(ip.trim_matches(['(', ')']))?;
+                return Some(Device {
+                    ip: ip.to_string(),
+                    mac: String::new(),
+                    origin: "Neighbor",
+                    name: String::new(),
+                });
+            }
             let id = words.iter().find(|w| mac(w).is_some())?;
             device(ip, id, "")
         })
@@ -248,11 +269,14 @@ fn merge(
         .map(|d| d.mac.clone())
         .collect();
     for mut d in local {
-        if skip.contains(&d.mac) {
+        if excluded(&d)
+            || (!d.mac.is_empty() && skip.contains(&d.mac))
+            || (d.mac.is_empty() && by_mac.values().any(|known| known.ip == d.ip))
+        {
             continue;
         }
         d.origin = "Neighbor";
-        by_mac.entry(d.mac.clone()).or_insert(d);
+        by_mac.entry(d.key().to_string()).or_insert(d);
     }
     let mut devices: Vec<_> = by_mac.into_values().collect();
     devices.sort_by_key(|d| d.origin == "Neighbor");
@@ -276,9 +300,7 @@ pub fn clients(
             }
         },
         None => {
-            info.status =
-                "Local observations only. Use --dashboard --zte auto on a trusted ZTE network."
-                    .into();
+            info.status = "Only local observations are shown.".into();
             None
         }
     };
@@ -469,7 +491,19 @@ pub fn counters() -> Counters {
 mod tests {
     use super::*;
     #[test]
+    fn masked_neighbors() {
+        let n = neighbors(
+            "? (192.168.1.1) at 2:0:0:0:0:0 on en0\n? (192.168.1.7) at 02:00:00:00:00:00 on en0\n? (192.168.1.8) at 02:00:00:00:00:00 on en0",
+        );
+        let (rows, _) = merge(None, n, Some(Ipv4Addr::new(192, 168, 1, 1)), None);
+        assert_eq!(rows.len(), 2);
+        assert_ne!(rows[0].key(), rows[1].key());
+        assert!(rows[0].mac.is_empty());
+    }
+    #[test]
     fn platforms() {
+        assert!(mac("02:00:00:00:00:00").is_none());
+        assert!(mac("02:00:00:00:00:01").is_some());
         for s in [
             "? (192.168.1.2) at 2:a:b:c:d:e on en0",
             "192.168.1.2 02-0a-0b-0c-0d-0e dynamic",

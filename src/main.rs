@@ -1,4 +1,5 @@
 mod dashboard;
+mod discovery;
 mod modem;
 mod network;
 mod ui;
@@ -150,7 +151,7 @@ fn run() -> io::Result<()> {
     match mode {
         "--help" | "-h" => {
             println!(
-                "Usage: cellscope [--quick | --live | --demo | --version | --help]\n--dashboard   Local UI [--demo | --zte IP_OR_AUTO | --huawei IP_OR_AUTO]\nNo options    Interactive setup with optional cellular signal readings\n--quick       30 live samples on the current network, saved to CSV\n--live        60 samples in a compact terminal dashboard\n--demo        Offline simulation with no network access or file output"
+                "Usage: cellscope [--quick | --live | --demo | --version | --help]\n--dashboard   Local UI [--demo | --no-browse | --zte IP_OR_AUTO | --huawei IP_OR_AUTO]\nNo options    Interactive setup with optional cellular signal readings\n--quick       30 live samples on the current network, saved to CSV\n--live        60 samples in a compact terminal dashboard\n--demo        Offline simulation with no network access or file output"
             );
             return Ok(());
         }
