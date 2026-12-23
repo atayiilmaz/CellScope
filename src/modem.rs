@@ -79,36 +79,42 @@ impl Driver {
         }
     }
     pub fn read(self, ip: Ipv4Addr) -> Option<Vec<String>> {
-        let d = D::from_millis(600);
-        let mut s = TcpStream::connect_timeout(&SocketAddr::from((ip, 80)), d).ok()?;
-        s.set_read_timeout(Some(d)).ok()?;
-        s.set_write_timeout(Some(d)).ok()?;
-        write!(
-            s,
-            "GET {} HTTP/1.0\r\nHost: {ip}\r\nConnection: close\r\n\r\n",
-            self.path()
-        )
-        .ok()?;
-        let end = std::time::Instant::now() + d;
-        let mut bytes = Vec::new();
-        let mut buf = [0; 4096];
-        loop {
-            s.set_read_timeout(Some(end.checked_duration_since(std::time::Instant::now())?))
-                .ok()?;
-            let n = s.read(&mut buf).ok()?;
-            if n == 0 {
-                break;
-            }
-            if bytes.len() + n > 65536 {
-                return None;
-            }
-            bytes.extend_from_slice(&buf[..n]);
+        self.decode(&get_status(ip, &self.path())?)
+    }
+}
+pub(crate) fn get_status(ip: Ipv4Addr, path: &str) -> Option<String> {
+    if !ip.is_private() {
+        return None;
+    }
+    let d = D::from_millis(600);
+    let mut s = TcpStream::connect_timeout(&SocketAddr::from((ip, 80)), d).ok()?;
+    s.set_read_timeout(Some(d)).ok()?;
+    s.set_write_timeout(Some(d)).ok()?;
+    write!(
+        s,
+        "GET {} HTTP/1.0\r\nHost: {ip}\r\nConnection: close\r\n\r\n",
+        path
+    )
+    .ok()?;
+    let end = std::time::Instant::now() + d;
+    let mut bytes = Vec::new();
+    let mut buf = [0; 4096];
+    loop {
+        s.set_read_timeout(Some(end.checked_duration_since(std::time::Instant::now())?))
+            .ok()?;
+        let n = s.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
         }
-        let raw = std::str::from_utf8(&bytes).ok()?;
-        let (head, body) = raw.split_once("\r\n\r\n")?;
-        if head.split_whitespace().nth(1)? != "200" {
+        if bytes.len() + n > 65536 {
             return None;
         }
-        self.decode(body)
+        bytes.extend_from_slice(&buf[..n]);
     }
+    let raw = std::str::from_utf8(&bytes).ok()?;
+    let (head, body) = raw.split_once("\r\n\r\n")?;
+    if head.split_whitespace().nth(1)? != "200" {
+        return None;
+    }
+    Some(body.to_owned())
 }

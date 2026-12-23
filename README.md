@@ -4,6 +4,25 @@
 
 CellScope is a Rust command-line tool for troubleshooting latency on Wi-Fi, Ethernet and mobile hotspots. It compares your local gateway with two public IPv4 targets. No SIM card or cellular modem is required. On compatible devices, it also records when a serving cell ID changes so you can compare those events with latency spikes.
 
+## Local network dashboard
+
+Extract the [latest release](https://github.com/atayiilmaz/CellScope/releases/latest) and run one of these commands in its folder. On Windows use `.\cellscope.exe` in PowerShell.
+
+```sh
+./cellscope --dashboard --demo
+./cellscope --dashboard
+./cellscope --dashboard --zte 192.168.1.1
+./cellscope --dashboard --huawei 192.168.8.1
+```
+
+The Rust process opens your browser at a random loopback port. Set `CELLSCOPE_NO_OPEN=1` to open the printed URL manually. Stop with Ctrl+C. Demo mode simulates a new tablet, a switch between access points and weak signal recovery without reading or saving real usage.
+
+- **Devices** shows IPv4 neighbors seen by this computer. Cached entries may be missing or stale and can include the gateway. Optional ZTE and Huawei HiLink modes request a read-only client list over local HTTP. Use your own router address on a trusted network. Firmware may omit wired clients or require authentication. CellScope falls back to local observations when the list is inaccessible. MC8520B support is unverified.
+- **Activity** uses the initial list as a baseline. A newly seen MAC address can be a returning device with a randomized address. Choose **Enable alerts** and allow notifications in your browser. Keep the tab open. A new port may require permission again.
+- **Wi-Fi** monitors the computer's current SSID, access point and signal where available. Weak signal alerts start at –75 dBm or 35%. Ethernet alone cannot report the router's radio status. OS permissions, localized system tools and missing utilities such as nmcli can limit readings.
+- **Charts** switch between traffic and observed device counts. Live shows recent samples. Today and Month use local hours and days. Year uses UTC months. Counts are peaks per interval. Traffic covers this computer's monitored interfaces while the dashboard runs, including LAN transfers. It cannot determine household usage or individual client consumption.
+- **Storage** keeps up to 400 days of 15-minute totals and peak counts in `~/.cellscope/usage.json`. Recent changes may take 30 seconds to save. Stop the dashboard and delete this file to reset history. Use one instance at a time. Addresses, device names and alerts stay in memory. Browser notifications may appear on the lock screen.
+
 ## Quick start
 
 Download the ZIP for your platform from [Releases](https://github.com/atayiilmaz/CellScope/releases), then extract it to a writable folder. Starting with v0.3.0, the CLI is in English. The binaries are unsigned. You can also build from source.
@@ -69,7 +88,7 @@ If both targets spike in the same sample, CellScope checks whether router RTT ro
 
 ## Privacy
 
-Live measurements are stored in local CSV files. The demo never contacts the targets listed on screen. CellScope compares raw cell IDs in memory and leaves the two ID columns empty for compatibility. Public ping targets `1.1.1.1` and `8.8.8.8` see your source IP address. No modem password is needed. Remove identifiers, session data and full modem responses before reporting an issue.
+CLI ping measurements are stored in local CSV files. The demo never contacts the targets listed on screen. CellScope compares raw cell IDs in memory and leaves the two ID columns empty for compatibility. Public ping targets `1.1.1.1` and `8.8.8.8` see your source IP address. No modem password is needed. Remove identifiers, session data and full modem responses before reporting an issue.
 
 ## Build from source
 

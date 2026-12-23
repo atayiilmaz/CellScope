@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 
-concurrency: cellscope-release
+concurrency: cellscope-release-${{ github.sha }}
 
 jobs:
   build:
@@ -20,7 +20,7 @@ jobs:
           - os: ubuntu-22.04
             package: linux-x64
             bin: cellscope
-          - os: macos-15
+          - os: macos-15-intel
             package: macos-arm64
             bin: cellscope
           - os: macos-15-intel
@@ -41,6 +41,13 @@ jobs:
           output = subprocess.check_output([str(exe), "--demo"], timeout=10)
           assert b"OFFLINE DEMO" in output and b"NETWORK REPORT" in output and b"1/12 (8.3%)" in output
           assert not list(pathlib.Path.cwd().glob("cellscope-*.csv"))
+      - name: Cross-compile for Apple silicon after native Intel tests
+        if: matrix.package == 'macos-arm64'
+        run: |
+          rustup target add aarch64-apple-darwin
+          cargo build --release --locked --target aarch64-apple-darwin
+          cp target/aarch64-apple-darwin/release/cellscope target/release/cellscope
+          file target/release/cellscope | grep arm64
       - name: Package executable and documentation
         shell: python
         run: |
@@ -85,5 +92,5 @@ jobs:
           sha256sum cellscope-*.zip > SHA256SUMS.txt
           gh release create "v$version" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "CellScope v$version" \
-            --notes "Download the ZIP for your system, extract it and run cellscope.exe on Windows or ./cellscope on macOS and Linux. Each archive includes the executable, English README and MIT license. The CLI is in English. Try --live for a compact dashboard, --quick for a 30-sample report or --demo offline. No cellular modem is required. Binaries are unsigned. ZTE and Huawei HiLink support is experimental. Use SHA256SUMS.txt to verify the archives." \
+            --notes "Download the ZIP for your system, extract it and run cellscope.exe on Windows or ./cellscope on macOS and Linux. Each archive includes the executable, English README and MIT license. The CLI is in English. Run --dashboard for traffic history, device counts and Wi-Fi alerts or --dashboard --demo for a simulated network. Try --live for a compact dashboard, --quick for a 30-sample report or --demo offline. No cellular modem is required. Binaries are unsigned. ZTE and Huawei HiLink support is experimental. Use SHA256SUMS.txt to verify the archives." \
             cellscope-*.zip SHA256SUMS.txt

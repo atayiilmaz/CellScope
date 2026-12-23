@@ -1,4 +1,6 @@
+mod dashboard;
 mod modem;
+mod network;
 mod ui;
 use modem::{Driver, KEYS};
 use std::{
@@ -137,6 +139,9 @@ fn demo_row(i: usize) -> [Ping; 3] {
 fn run() -> io::Result<()> {
     println!("CellScope {VERSION} | Network diagnostics");
     let args: Vec<_> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|s| s == "--dashboard") {
+        return dashboard::run(&args[1..]);
+    }
     let mode = match args.as_slice() {
         [] => "",
         [flag] => flag.as_str(),
@@ -145,7 +150,7 @@ fn run() -> io::Result<()> {
     match mode {
         "--help" | "-h" => {
             println!(
-                "Usage: cellscope [--quick | --live | --demo | --version | --help]\nNo options    Interactive setup with optional cellular signal readings\n--quick       30 live samples on the current network, saved to CSV\n--live        60 samples in a compact terminal dashboard\n--demo        Offline simulation with no network access or file output"
+                "Usage: cellscope [--quick | --live | --demo | --version | --help]\n--dashboard   Local UI [--demo | --zte ROUTER_IP | --huawei ROUTER_IP]\nNo options    Interactive setup with optional cellular signal readings\n--quick       30 live samples on the current network, saved to CSV\n--live        60 samples in a compact terminal dashboard\n--demo        Offline simulation with no network access or file output"
             );
             return Ok(());
         }
