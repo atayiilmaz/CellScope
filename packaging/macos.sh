@@ -32,16 +32,19 @@ plutil -lint "$app/Contents/Info.plist"
 exe="$app/Contents/MacOS/CellScope"
 lipo -create target/release/cellscope target/aarch64-apple-darwin/release/cellscope -output "$exe"
 chmod +x "$exe"
-lipo -verify_arch arm64 x86_64 "$exe"
+lipo "$exe" -verify_arch arm64 x86_64
 cp LICENSE README.md "$app/Contents/Resources/"
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 "$exe" --version
 ln -s /Applications "$root/Applications"
 dmg=cellscope-macos-universal.dmg
-hdiutil create -volname CellScope -srcfolder "$root" -format UDZO -ov "$dmg"
+for attempt in 1 2 3; do
+  hdiutil create -volname CellScope -srcfolder "$root" -format UDZO -ov "$dmg" && break
+  sleep 3
+done
 hdiutil verify "$dmg"
 hdiutil attach -readonly -nobrowse -mountpoint "$stage/mounted" "$dmg"
 test -x "$stage/mounted/CellScope.app/Contents/MacOS/CellScope"
 test -L "$stage/mounted/Applications"
-hdiutil detach "$stage/mounted"
+hdiutil detach "$stage/mounted" || (sleep 2 && hdiutil detach "$stage/mounted")
